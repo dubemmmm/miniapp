@@ -2,18 +2,14 @@ Subject: We've received your request for access to CW Offplan Real Estate
 
 Hi ${first_name},
 
-Thank you for asking for access to the CW Offplan Real Estate off-plan platform. We've received your request and a dedicated adviser will be in touch.
-
-YOUR ADVISER
-${agent_name}
-Email: ${agent_email}
+Thank you for asking for access to the CW Offplan Real Estate off-plan platform. We've received your request and a member of our team will be in touch.
 
 WHAT HAPPENS NEXT
 1. You'll receive a follow-up email shortly with your invitation code — look out for it in the next few minutes.
 2. Use the code to create your account and browse the full portfolio, including unit-level detail and pricing.
-3. Your adviser will also be in touch within ${response_window} to understand what you're looking for.
+3. A member of our team will also be in touch within ${response_window} to understand what you're looking for.
 
-If you have urgent questions, contact your adviser directly using the details above.
+If you have urgent questions, just reply to this email and we'll help you out.
 
 NOTE: If you are expecting further emails from us, please add noreply@offplan.cwlagos.com to your contacts or mark this email as "Not Spam" to ensure our messages reach your inbox.
 
