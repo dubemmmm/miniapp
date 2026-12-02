@@ -61,9 +61,6 @@ properties.forEach(property => {
 const favoritePropertyIds = new Set(
     properties.filter(prop => prop.is_favorite).map(prop => prop.id)
 );
-window.ChatWidgetConfig = window.ChatWidgetConfig || {};
-window.ChatWidgetConfig.webhook = window.ChatWidgetConfig.webhook || {};
-// window.ChatWidgetConfig.webhook.url will be set by template
 
 // In-page views (property modal, "View all") push a history entry tagged with
 // one of these, so Back/Forward step through them like real pages.

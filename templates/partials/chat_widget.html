@@ -1,18 +1,27 @@
-<div id="chat-widget-wrapper">
-    <button id="chat-widget-button" aria-label="Open chat assistant">💬</button>
-    <div id="chat-widget-container" role="dialog" aria-modal="true">
+{% load static %}
+{# Self-contained chat assistant: markup, styles and script. Pass chat_property to open it on one listing. #}
+<link rel="stylesheet" href="{% static 'miniapp/css/chat-widget.css' %}">
+<div id="chat-widget-wrapper"
+     data-inapp="{% if chat_inapp %}1{% endif %}"
+     {% if chat_property %}data-property-id="{{ chat_property.pk }}" data-property-name="{{ chat_property.name }}"{% endif %}>
+    <button id="chat-widget-button" type="button" aria-label="Open chat assistant">💬</button>
+    <div id="chat-widget-container" role="dialog" aria-label="Chat with CW">
         <div id="chat-widget-header">
             <span>Chat with CW</span>
-            <button type="button" onclick="closeChatWidget()" aria-label="Close chat">✕</button>
+            <span class="chat-header-actions">
+                <button type="button" id="chat-widget-reset" aria-label="Start a new chat" title="Start a new chat">↺</button>
+                <button type="button" id="chat-widget-close" aria-label="Close chat">✕</button>
+            </span>
         </div>
-        <div id="chat-widget-body">
-            <div class="chat-message bot">
-                👋 Hi there! I'm here to help you learn more about our properties. Ask me anything.
-            </div>
+        <div id="chat-widget-body" aria-live="polite"></div>
+        <div id="chat-widget-adviser" hidden>
+            <button type="button" id="chat-widget-adviser-button">Speak to an adviser</button>
         </div>
         <div id="chat-widget-footer">
-            <input type="text" id="chat-widget-input" placeholder="Ask about a property..." aria-label="Chat message" />
+            <input type="text" id="chat-widget-input" maxlength="1000" placeholder="Ask about a property..." aria-label="Chat message" />
             <button id="chat-widget-send" type="button">Send</button>
         </div>
+        {% if chat_inapp %}<p id="chat-widget-notice">Answers are AI-generated from our listings. An adviser can confirm the details.</p>{% endif %}
     </div>
 </div>
+<script src="{% static 'miniapp/js/chat-widget.js' %}"></script>

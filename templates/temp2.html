@@ -12,7 +12,6 @@
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <link rel="stylesheet" href="{% static 'miniapp/css/design-system-v3.css' %}">
-    <link rel="stylesheet" href="{% static 'miniapp/css/chat-widget.css' %}">
     <link rel="stylesheet" href="{% static 'miniapp/css/temp.css' %}">
     <!-- temp.css (still used by some other pages) ships coral scrollbars + selection;
          override to navy here since this loads last. -->
@@ -32,7 +31,6 @@
     </style>
     <link rel="stylesheet" href="{% static 'miniapp/css/tailwind.css' %}">
     <link rel="stylesheet" href="{% static 'miniapp/css/temp2.css' %}">
-    <script src="{% static 'miniapp/js/chat-widget.js' %}"></script>
     {% include "partials/tracking_head.html" %}
 </head>
 <body class="temp2-page antialiased" style="background: var(--bg-gradient); min-height: 100vh; font-family: var(--font-sans); color: var(--ink);">
@@ -470,9 +468,6 @@
         window.CSRF_TOKEN = '{{ csrf_token }}';
         window.URLS = window.URLS || {};
         window.URLS.createSharedList = '{% url "create_shared_list" %}';
-        // Chat posts to the same-origin /api/chat/ proxy; the webhook URL stays server-side.
-        window.ChatWidgetConfig = window.ChatWidgetConfig || {};
-        window.ChatWidgetConfig.webhook = window.ChatWidgetConfig.webhook || { route: 'general' };
     </script>
     <script src="{% static 'miniapp/js/cards.js' %}"></script>
     <script src="{% static 'miniapp/js/temp-v3.js' %}"></script>

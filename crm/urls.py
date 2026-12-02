@@ -1,4 +1,5 @@
 from django.urls import path
+from assistant import views as chat_views
 from crm import views
 
 app_name = 'crm'
@@ -26,6 +27,10 @@ urlpatterns = [
     path('track/', views.track_property_view, name='track_property_view'),
     path('activity/', views.ClientActivityView.as_view(), name='client_activity'),
     path('activity/<int:user_id>/', views.ClientActivityDetailView.as_view(), name='client_activity_detail'),
+
+    # Chat assistant conversations (admin only)
+    path('chats/', chat_views.ChatListView.as_view(), name='chat_list'),
+    path('chats/<uuid:pk>/', chat_views.ChatDetailView.as_view(), name='chat_detail'),
 
     # Agent self-service
     path('toggle-availability/', views.ToggleAvailabilityView.as_view(), name='toggle_availability'),

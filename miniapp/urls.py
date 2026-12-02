@@ -24,6 +24,9 @@ from properties.views import custom_logout_view
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    # Before properties.urls: the assistant owns /api/chat/ and hands over to
+    # the n8n proxy itself when it is switched off.
+    path('', include('assistant.urls')),
     path('', include('properties.urls')),
     path('crm/', include('crm.urls')),
     path('login/', auth_views.LoginView.as_view(template_name='login.html', redirect_authenticated_user=True), name='login'),

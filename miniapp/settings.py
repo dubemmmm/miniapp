@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     # Local apps
     'properties',
     'crm',
+    'assistant',
     "storages",
 ]
 
@@ -95,6 +96,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',  # Required for allauth
                 'properties.context_processors.developer_logos',
                 'properties.context_processors.tracking',
+                'assistant.context_processors.chat',
             ],
         },
     },
@@ -324,8 +326,17 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 26214400
 # Stamp newly uploaded objects with a long edge/browser cache (1 year).
 AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=31536000, public"}  # good caching
 
-# N8N Chat Widget Settings
-N8N_CHAT_WEBHOOK_URL = config('N8N_CHAT_WEBHOOK_URL')
+# Chat assistant. CHAT_BACKEND picks who answers /api/chat/:
+#   'inapp'  the assistant app: a model reached through OpenRouter that looks
+#            answers up in the listings database (needs OPENROUTER_API_KEY)
+#   'n8n'    the older n8n workflow behind N8N_CHAT_WEBHOOK_URL
+# With 'inapp' and no key, the chat falls back to n8n.
+CHAT_BACKEND = config('CHAT_BACKEND', default='n8n')
+OPENROUTER_API_KEY = config('OPENROUTER_API_KEY', default='')
+CHAT_MODEL = config('CHAT_MODEL', default='anthropic/claude-opus-5.5')
+# Site-wide ceiling on visitor messages per day; the spending backstop.
+CHAT_DAILY_MESSAGE_CAP = config('CHAT_DAILY_MESSAGE_CAP', default=1500, cast=int)
+N8N_CHAT_WEBHOOK_URL = config('N8N_CHAT_WEBHOOK_URL', default='')
 
 # CARTO Basemaps API key (dashboard map tiles)
 CARTO_API_KEY = config('CARTO_API_KEY', default='')

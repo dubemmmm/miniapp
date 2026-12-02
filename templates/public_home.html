@@ -274,6 +274,7 @@
     </section>
 
     {% include "partials/hp_footer.html" %}
+    {% if chat_inapp %}{% include "partials/chat_widget.html" %}{% endif %}
     {% include "partials/whatsapp_fab.html" %}
     {% include "partials/email_capture_popup.html" %}
 

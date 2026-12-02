@@ -316,6 +316,7 @@
     </div>
   </div>
 </div>
+{% if chat_inapp %}{% include "partials/chat_widget.html" with chat_property=property %}{% endif %}
 {% endblock %}
 
 {% block extra_js %}

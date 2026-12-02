@@ -15,3 +15,5 @@ psycopg2-binary
 django-csp
 resend>=2.0.0
 django-ratelimit>=4.0.0
+openai>=1.14
+

@@ -99,6 +99,7 @@
     <div class="cw-section cw-section-last" style="padding-top:0;"></div>
 
     {% include "partials/hp_footer.html" %}
+    {% if chat_inapp %}{% include "partials/chat_widget.html" %}{% endif %}
 
     <script src="{% static 'miniapp/js/homepage.js' %}"></script>
     <script>

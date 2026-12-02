@@ -7,9 +7,10 @@
     position: fixed;
     bottom: 96px;
     right: 20px;
-    width: 360px;
+    width: 380px;
     max-width: calc(100vw - 32px);
-    height: 520px;
+    height: 560px;
+    max-height: calc(100vh - 120px);
     background: #ffffff;
     border-radius: 20px;
     border: 1px solid rgba(20, 24, 46, 0.10);
@@ -95,17 +96,153 @@
     align-self: flex-start;
     border-bottom-left-radius: 4px;
     border: 1px solid rgba(20, 24, 46, 0.06);
-    /* Replies arrive as plain text with newlines and "- " lists. */
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
+    max-width: 92%;
 }
+
+/* Replies are built as paragraphs and lists (see chat-widget.js renderText). */
+.chat-message.bot p { margin: 0 0 8px; }
+.chat-message.bot ul { margin: 0 0 8px; padding-left: 18px; list-style: disc; }
+.chat-message.bot li { margin-bottom: 4px; }
+.chat-message.bot > :last-child { margin-bottom: 0; }
+.chat-message.bot a { color: var(--chat-gradient-start); text-decoration: underline; }
 
 .chat-message.user {
     align-self: flex-end;
+    max-width: 85%;
+    overflow-wrap: anywhere;
     border-bottom-right-radius: 4px;
     background: linear-gradient(135deg, var(--chat-gradient-start), var(--chat-gradient-end));
     color: #fff;
     box-shadow: 0 10px 25px rgba(20, 24, 46, 0.22);
+}
+
+.chat-header-actions { display: flex; gap: 8px; }
+
+.chat-status {
+    align-self: flex-start;
+    font-size: 12px;
+    color: rgba(20, 24, 46, 0.55);
+    font-style: italic;
+    padding-left: 4px;
+}
+
+.chat-cards {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.chat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #fff;
+    border: 1px solid rgba(20, 24, 46, 0.12);
+    text-decoration: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.chat-card:hover {
+    border-color: var(--chat-gradient-start);
+    box-shadow: 0 6px 16px rgba(20, 24, 46, 0.10);
+}
+
+.chat-card-name { font-size: 13px; font-weight: 600; color: var(--chat-gradient-start); }
+.chat-card-meta { font-size: 12px; color: rgba(20, 24, 46, 0.6); }
+
+#chat-widget-adviser {
+    padding: 8px 16px 0;
+    background: #fff;
+    border-top: 1px solid rgba(20, 24, 46, 0.06);
+}
+
+#chat-widget-adviser[hidden] { display: none; }
+
+#chat-widget-adviser-button,
+.chat-inline-button {
+    width: 100%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--chat-gradient-start);
+    background: #fff;
+    color: var(--chat-gradient-start);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-inline-button { width: auto; align-self: flex-start; }
+
+#chat-widget-adviser-button:hover,
+.chat-inline-button:hover { background: rgba(28, 35, 80, 0.06); }
+
+.chat-lead-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 14px;
+    background: #fff;
+    border: 1px solid rgba(20, 24, 46, 0.10);
+}
+
+.chat-lead-title { margin: 0; font-size: 13px; color: rgba(20, 24, 46, 0.8); }
+.chat-lead-row { display: flex; gap: 8px; }
+.chat-lead-row input { min-width: 0; }
+
+.chat-lead-form input[type="text"],
+.chat-lead-form input[type="email"],
+.chat-lead-form input[type="tel"] {
+    flex: 1;
+    width: 100%;
+    border: 1px solid rgba(20, 24, 46, 0.14);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 13px;
+    outline: none;
+}
+
+.chat-lead-form input:focus { border-color: rgba(28, 35, 80, 0.5); }
+
+/* Honeypot: off-screen, not display:none, so simple bots still fill it. */
+.chat-lead-form .chat-lead-trap {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+}
+
+.chat-lead-consent { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; color: rgba(20, 24, 46, 0.7); }
+.chat-lead-consent input { margin-top: 2px; }
+.chat-lead-error { margin: 0; font-size: 12px; color: #b42318; }
+
+.chat-lead-submit {
+    border: none;
+    border-radius: 10px;
+    padding: 9px 12px;
+    background: linear-gradient(135deg, var(--chat-gradient-start), var(--chat-gradient-end));
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.chat-lead-submit:disabled,
+#chat-widget-send:disabled { opacity: 0.6; cursor: default; }
+
+#chat-widget-notice {
+    margin: 0;
+    padding: 0 16px 10px;
+    background: #fff;
+    font-size: 11px;
+    line-height: 1.4;
+    color: rgba(20, 24, 46, 0.5);
+    text-align: center;
 }
 
 #chat-widget-footer {
@@ -197,4 +334,14 @@
         right: 16px;
         bottom: 20px;
     }
+}
+
+/* Pages with the floating WhatsApp button (partials/whatsapp_fab.html) keep it
+   in the corner; the chat button sits directly above it. */
+body:has(.cw-whatsapp-fab) #chat-widget-button { bottom: 92px; right: 24px; }
+body:has(.cw-whatsapp-fab) #chat-widget-container { bottom: 160px; max-height: calc(100vh - 180px); }
+
+@media (max-width: 640px) {
+    body:has(.cw-whatsapp-fab) #chat-widget-button { bottom: 78px; right: 13px; }
+    body:has(.cw-whatsapp-fab) #chat-widget-container { bottom: 16px; max-height: calc(100vh - 32px); }
 }

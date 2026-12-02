@@ -1410,7 +1410,6 @@ def dashboard_view(request):
     context = {
         'is_internal_user': is_internal_user,
         'can_share_properties': can_share_properties,
-        'n8n_chat_url': settings.N8N_CHAT_WEBHOOK_URL,
         'user_initials': get_user_initials(request.user),
         'user_full_name': request.user.get_full_name() or request.user.username,
         'carto_api_key': settings.CARTO_API_KEY,
@@ -1954,7 +1953,6 @@ def favorites_view(request):
         'can_share_properties': can_share_properties,
         'user_initials': get_user_initials(request.user),
         'user_full_name': request.user.get_full_name() or request.user.username,
-        'n8n_chat_url': settings.N8N_CHAT_WEBHOOK_URL,
     }
     return render(request, 'favorites.html', context)
 
@@ -2598,7 +2596,6 @@ def temp_view(request):
         'can_share_properties': can_share_properties,
         'user_initials': get_user_initials(request.user),
         'user_full_name': request.user.get_full_name() or request.user.username,
-        'n8n_chat_url': settings.N8N_CHAT_WEBHOOK_URL,
     }
     template_name = 'temp2.html' if request.resolver_match.url_name == 'temp2' else 'temp.html'
     return render(request, template_name, context)
