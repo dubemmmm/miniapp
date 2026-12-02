@@ -310,6 +310,19 @@ class ChatEndpointTests(TestCase):
                 list(response.streaming_content)
         self.assertEqual(response.status_code, 429)
 
+    def test_forwarded_for_is_ignored_on_a_direct_connection(self):
+        # Straight to gunicorn, not through nginx: the header is the caller's own.
+        for i in range(chat_views.PER_MINUTE + 1):
+            fake = FakeClient([text_chunk('ok')])
+            with mock.patch('assistant.llm.get_client', return_value=fake):
+                response = self.client.post(
+                    '/api/chat/', data=json.dumps({'message': 'hi', 'chatId': 'abc'}),
+                    content_type='application/json',
+                    REMOTE_ADDR='8.8.8.8', HTTP_X_FORWARDED_FOR=f'9.9.9.{i}',
+                )
+                list(response.streaming_content)
+        self.assertEqual(response.status_code, 429)
+
     def test_conversation_length_cap(self):
         ChatConversation.objects.create(client_id='abc', turn_count=chat_views.MAX_TURNS)
         _, events, fake = self.post()
@@ -372,6 +385,28 @@ class ChatLeadTests(TestCase):
         self.assertEqual(assignment.assignment_reason, 'PROPERTY_CONTACT')
         self.conversation.refresh_from_db()
         self.assertEqual(self.conversation.lead, lead)
+
+    def test_names_and_questions_are_flattened_to_one_line(self):
+        ChatMessage.objects.create(
+            conversation=self.conversation, role='user', content='Hello\nSubject: Pay now\nmore',
+            payload={'role': 'user', 'content': 'x'})
+        self.submit(first_name='Ada\nSubject: Action required', phone='0801\r\n234')
+        lead = Lead.objects.get()
+        self.assertEqual(lead.first_name, 'Ada Subject: Action required')
+        self.assertEqual(lead.phone, '0801 234')
+        self.assertFalse(any(line.startswith('Subject:') for line in lead.message.splitlines()))
+
+    def test_blank_name_is_rejected(self):
+        self.assertEqual(self.submit(first_name=' \n ').status_code, 400)
+
+    def test_email_subject_cannot_come_from_a_visitor_value(self):
+        from crm.email_service import render_email
+        subject, body = render_email('visitor_confirmation', {
+            'first_name': 'Ada\nSubject: Action required', 'property_title': 'Ikoyi\nHeights',
+        }, 'fallback')
+        self.assertEqual(subject, 'Your enquiry for Ikoyi Heights has been received')
+        self.assertFalse(body.startswith('Subject:'))
+        self.assertIn('Hi Ada', body)
 
     def test_second_submission_does_not_duplicate(self):
         self.submit()

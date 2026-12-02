@@ -50,7 +50,7 @@ def _site_url():
 )
 def send_visitor_confirmation(self, lead_id):
     from crm.models import EmailLog, ActivityLog
-    from crm.email_service import send_transactional_email, render_template
+    from crm.email_service import send_transactional_email, render_email
 
     lead = _get_lead(lead_id)
     agent_user = _get_current_agent(lead)
@@ -114,17 +114,7 @@ def send_visitor_confirmation(self, lead_id):
         'privacy_policy_link': f"{_site_url()}/privacy/",
     }
 
-    body = render_template(template_name, context)
-    # Extract subject from first line of template (line starting with "Subject:")
-    lines = body.splitlines()
-    subject = email_log.subject
-    body_lines = []
-    for i, line in enumerate(lines):
-        if line.startswith('Subject:'):
-            subject = line.replace('Subject:', '').strip()
-        elif i > 0 or not line.startswith('Subject:'):
-            body_lines.append(line)
-    body_text = '\n'.join(body_lines).strip()
+    subject, body_text = render_email(template_name, context, email_log.subject)
 
     success, provider_id, error = send_transactional_email(
         recipient_email=lead.email,
@@ -179,7 +169,7 @@ def send_invitation_code(self, lead_id):
     this one source."""
     from datetime import timedelta
     from crm.models import EmailLog, ActivityLog
-    from crm.email_service import send_transactional_email, render_template
+    from crm.email_service import send_transactional_email, render_email
     from properties.models import ClientInvitation
 
     lead = _get_lead(lead_id)
@@ -217,16 +207,7 @@ def send_invitation_code(self, lead_id):
         'expiry_days': INVITATION_EXPIRY_DAYS,
     }
 
-    body = render_template('invitation_code', context)
-    lines = body.splitlines()
-    subject = email_log.subject
-    body_lines = []
-    for i, line in enumerate(lines):
-        if line.startswith('Subject:'):
-            subject = line.replace('Subject:', '').strip()
-        elif i > 0 or not line.startswith('Subject:'):
-            body_lines.append(line)
-    body_text = '\n'.join(body_lines).strip()
+    subject, body_text = render_email('invitation_code', context, email_log.subject)
 
     success, provider_id, error = send_transactional_email(
         recipient_email=lead.email,
@@ -270,7 +251,7 @@ def send_invitation_code(self, lead_id):
 )
 def send_agent_notification(self, lead_id):
     from crm.models import EmailLog, ActivityLog
-    from crm.email_service import send_transactional_email, render_template
+    from crm.email_service import send_transactional_email, render_email
 
     lead = _get_lead(lead_id)
     agent_user = _get_current_agent(lead)
@@ -321,16 +302,7 @@ def send_agent_notification(self, lead_id):
             'crm_lead_url': f"{_site_url()}/crm/leads/{lead.id}/",
         }
 
-        body = render_template('agent_notification', context)
-        lines = body.splitlines()
-        subject = email_log.subject
-        body_lines = []
-        for i, line in enumerate(lines):
-            if line.startswith('Subject:'):
-                subject = line.replace('Subject:', '').strip()
-            else:
-                body_lines.append(line)
-        body_text = '\n'.join(body_lines).strip()
+        subject, body_text = render_email('agent_notification', context, email_log.subject)
 
         success, provider_id, error = send_transactional_email(
             recipient_email=recipient.email,
@@ -360,7 +332,7 @@ def send_agent_notification(self, lead_id):
 @shared_task(bind=True, max_retries=2, default_retry_delay=60, autoretry_for=(Exception,))
 def send_admin_escalation_email(self, lead_id):
     from crm.models import EmailLog, ActivityLog, SLAConfig
-    from crm.email_service import send_transactional_email, render_template
+    from crm.email_service import send_transactional_email, render_email
 
     lead = _get_lead(lead_id)
     agent_user = _get_current_agent(lead)
@@ -398,16 +370,7 @@ def send_admin_escalation_email(self, lead_id):
             'crm_lead_url': f"{_site_url()}/crm/leads/{lead.id}/",
         }
 
-        body = render_template('admin_escalation', context)
-        lines = body.splitlines()
-        subject = email_log.subject
-        body_lines = []
-        for line in lines:
-            if line.startswith('Subject:'):
-                subject = line.replace('Subject:', '').strip()
-            else:
-                body_lines.append(line)
-        body_text = '\n'.join(body_lines).strip()
+        subject, body_text = render_email('admin_escalation', context, email_log.subject)
 
         success, provider_id, error = send_transactional_email(
             recipient_email=admin.email,

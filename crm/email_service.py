@@ -23,6 +23,29 @@ def render_template(template_name: str, context: dict) -> str:
     return Template(content).safe_substitute(context)
 
 
+def render_email(template_name: str, context: dict, fallback_subject: str = '') -> tuple[str, str]:
+    """
+    Render a template to (subject, body).
+
+    The subject is the template's own first "Subject:" line. It is split off
+    BEFORE any value is substituted, so text a visitor typed (a name, a
+    message) can never supply or replace the subject, and values placed in
+    the subject are flattened to one line.
+    """
+    path = TEMPLATE_DIR / f'{template_name}.txt'
+    with open(path, 'r') as f:
+        content = f.read()
+    subject_template = ''
+    first, _, rest = content.partition('\n')
+    if first.startswith('Subject:'):
+        subject_template = first[len('Subject:'):].strip()
+        content = rest
+    one_line = {k: ' '.join(str(v).split()) for k, v in context.items()}
+    subject = Template(subject_template).safe_substitute(one_line).strip() or fallback_subject
+    body = Template(content).safe_substitute(context).strip()
+    return subject, body
+
+
 def send_transactional_email(
     recipient_email: str,
     subject: str,

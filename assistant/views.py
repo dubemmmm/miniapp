@@ -1,4 +1,5 @@
 import hashlib
+import ipaddress
 import json
 import logging
 
@@ -41,13 +42,30 @@ def inapp_enabled():
     return settings.CHAT_BACKEND == 'inapp' and bool(settings.OPENROUTER_API_KEY)
 
 
+def _from_our_proxy(address):
+    """True when the connection came from nginx on this machine or network,
+    not straight from the internet."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_private
+
+
 def _client_ip(request):
-    """The address our own proxy saw. nginx appends the connecting address to
-    X-Forwarded-For, so the last entry is the one a visitor cannot forge
-    (the first is whatever they chose to send)."""
+    """The visitor's address, for rate limits.
+
+    X-Forwarded-For is only believed when the connection itself came from our
+    own proxy. nginx appends the connecting address, so the last entry is the
+    one a visitor cannot forge (the first is whatever they chose to send).
+    A request that reaches gunicorn directly is counted under its real
+    connecting address, whatever headers it carries."""
+    remote = request.META.get('REMOTE_ADDR') or '0.0.0.0'
+    if not _from_our_proxy(remote):
+        return remote
     forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
     parts = [p.strip() for p in forwarded.split(',') if p.strip()]
-    return parts[-1] if parts else request.META.get('REMOTE_ADDR', '0.0.0.0')
+    return parts[-1] if parts else remote
 
 
 def _hit(key, limit, seconds):
@@ -193,6 +211,25 @@ class ChatLeadForm(forms.Form):
     phone = forms.CharField(max_length=30, required=False)
     consent = forms.BooleanField()
 
+    def _one_line(self, field):
+        # These values go into emails; a name or number is never several lines.
+        return ' '.join((self.cleaned_data.get(field) or '').split())
+
+    def clean_first_name(self):
+        value = self._one_line('first_name')
+        if not value:
+            raise forms.ValidationError('This field is required.')
+        return value
+
+    def clean_last_name(self):
+        value = self._one_line('last_name')
+        if not value:
+            raise forms.ValidationError('This field is required.')
+        return value
+
+    def clean_phone(self):
+        return self._one_line('phone')
+
 
 @require_POST
 def chat_lead(request):
@@ -250,7 +287,7 @@ def chat_lead(request):
     )
     transcript_url = request.build_absolute_uri(f'/crm/chats/{conversation.pk}/')
     lines = ['Asked to speak to an adviser from the website chat.', '', 'Their questions:']
-    lines += [f"- {q}" for q in questions[-10:]]
+    lines += [f"- {' '.join(q.split())}" for q in questions[-10:]]     # one line per question
     message = '\n'.join(lines)[:1700] + f"\n\nFull conversation: {transcript_url}"
 
     source, _ = LeadSource.objects.get_or_create(
