@@ -30,6 +30,11 @@ def agent_photo_path(instance, filename):
     return f"agent_photos/{instance.user_id}/{uuid.uuid4()}.{ext}"
 
 
+def agent_avatar_path(instance, filename):
+    """Upload path for the small face crop generated from the profile photo"""
+    return f"agent_avatars/{instance.user_id}/{filename}"
+
+
 def developer_logo_path(instance, filename):
     """Generate upload path for a developer partner's logo"""
     ext = filename.split('.')[-1]
@@ -462,6 +467,10 @@ class UserProfile(models.Model):
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, blank=True, null=True)
     phone = models.CharField(max_length=20, blank=True)
     photo = models.ImageField(upload_to=agent_photo_path, blank=True, null=True, help_text="Headshot shown on the agent's public profile card")
+    avatar = models.ImageField(
+        upload_to=agent_avatar_path, blank=True, null=True,
+        help_text="Small face crop for the circle on property cards. Generated from the photo when it is saved in the admin; upload one here to override it."
+    )
     slug = models.SlugField(unique=True, blank=True, null=True, help_text="Public URL slug for this agent's profile page, e.g. /agents/<slug>/")
     job_title = models.CharField(
         max_length=100, blank=True,

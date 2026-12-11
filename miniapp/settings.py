@@ -96,6 +96,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',  # Required for allauth
                 'properties.context_processors.developer_logos',
                 'properties.context_processors.tracking',
+                'properties.context_processors.seo',
                 'assistant.context_processors.chat',
             ],
         },

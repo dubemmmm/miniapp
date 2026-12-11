@@ -34,3 +34,11 @@ def tracking(request):
         'meta_pixel_id': settings.META_PIXEL_ID,
         'tracking_user_id': user_id,
     }
+
+
+def seo(request):
+    """Absolute address of the current page without its query string, for the
+    canonical link and link previews (partials/seo_head.html)."""
+    from .seo import site_base
+    base = site_base(request)
+    return {'site_base_url': base, 'canonical_url': base + request.path}

@@ -463,7 +463,9 @@ const agentRowTemplate = (property) => {
     return `
         <div class="card-divider"></div>
         <div class="agent-row">
-            <div class="agent-avatar">${getInitials(property.contact_name)}</div>
+            ${property.agent_photo
+                ? `<img class="agent-avatar agent-photo" src="${property.agent_photo}" alt="${name}" loading="lazy" />`
+                : `<div class="agent-avatar">${getInitials(property.contact_name)}</div>`}
             <span class="agent-name">${name}</span>
             <div style="flex:1;"></div>
             ${actions}
@@ -474,7 +476,8 @@ const agentRowTemplate = (property) => {
 // 'split' = CardB (image top, white panel: area title, price, name, agent row).
 // rail = horizontal-scroll sizing (fixed 280×360); grid view-all passes rail:false.
 const createPropertyCard = (property, opts = {}) => {
-    const { variant = 'split', rail = true, width = 236 } = opts;
+    // skipTag: the flag a curated row is built from, so its cards don't repeat the row's title.
+    const { variant = 'split', rail = true, width = 236, skipTag = null } = opts;
 
     const minConfig = property.configurations.reduce((min, c) => c.price < min.price ? c : min);
     const maxBedrooms = Math.max(...property.configurations.map(c => c.bedrooms));
@@ -493,17 +496,33 @@ const createPropertyCard = (property, opts = {}) => {
         </div>`;
     const topControls = `<div style="display:flex;gap:8px;align-items:center;">${favoriteButtonTemplate(property)}${compareCheckbox}</div>`;
 
-    // Completed vs. still-building vs. no known date, top-left of the card image.
+    // Completed vs. still-building vs. no known date: a small coloured label beside the area, under the price.
     const isCompleted = property.completion_date && new Date(property.completion_date) <= new Date();
-    const completionBadge = property.completion_date
-        ? `<span class="status-v2 ${isCompleted ? 'available' : 'progress'}"><span class="dot"></span>${isCompleted ? 'Completed' : 'In Progress'}</span>`
-        : `<span class="status-v2 tba"><span class="dot"></span>Timeline TBA</span>`;
+    const buildStatus = property.completion_date ? (isCompleted ? 'Completed' : 'In progress') : 'Timeline TBA';
+    const statusClass = property.completion_date ? (isCompleted ? 'done' : 'building') : 'tba';
     // Staff-only: needs_review only ever arrives in the payload for employee
     // viewers (see build_property_payload), so window.isInternalUser is a
     // belt-and-suspenders check, not the only gate.
     const reviewBadge = (window.isInternalUser && property.needs_review)
         ? `<span class="review-flag" title="Needs review · last reviewed: ${property.last_reviewed_at || 'never'}"><i class="fas fa-flag"></i></span>`
         : '';
+
+    // Curated flags from Airtable. A card shows one tag on its photo: the
+    // first that applies, in this order. Fast-selling is a tag only (no row).
+    const FLAG_TAGS = [
+        ['is_sold_out', 'sold', 'Sold Out'],
+        ['is_top_pick', 'pick', 'CW Top Pick'],
+        ['is_fast_selling', 'fast', 'Selling Fast'],
+    ];
+    const tag = FLAG_TAGS.find(([flag]) => flag !== skipTag && property[flag]);
+    const flagTag = tag ? `<span class="status-v2 ${tag[1]}"><span class="dot"></span>${tag[2]}</span>` : '';
+    const hasReason = property.is_top_pick && (property.top_pick_reason || '').trim();
+    const reasonBlock = hasReason ? `
+            <button type="button" class="pick-reason-toggle" aria-expanded="false">
+                <span>Why we picked it</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+            </button>
+            <p class="pick-reason" hidden></p>` : '';
 
     if (rail) { card.style.width = width + "px"; card.style.flex = "0 0 " + width + "px"; }
 
@@ -515,22 +534,36 @@ const createPropertyCard = (property, opts = {}) => {
             <img src="${property.thumbnail}" alt="${property.name}" class="card-img" loading="lazy" />
             <div class="card-top">
                 <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
-                    ${completionBadge}
-                    ${reviewBadge}
+                    ${flagTag}
                 </div>
                 ${topControls}
             </div>
+            ${reviewBadge ? `<div class="card-review">${reviewBadge}</div>` : ''}
         </div>
         <div class="card-info">
-            <div class="card-title">${neighborhood || property.name}</div>
+            <div class="card-title">${property.name}</div>
             <div class="card-price">${formatCurrency(minConfig.price)}</div>
-            <div class="card-subtitle">${property.name}</div>
+            <div class="card-subtitle">${neighborhood || property.location || ''}${(neighborhood || property.location) ? ' · ' : ''}<span class="card-status ${statusClass}"><span class="dot"></span>${buildStatus}</span></div>
+            ${reasonBlock}
             ${agentRowTemplate(property)}
         </div>`;
 
-    // Add event listeners — ignore clicks on the compare checkbox and agent contact links.
+    // "Why we picked it": opens the adviser's note inside the card.
+    const reasonToggle = card.querySelector('.pick-reason-toggle');
+    if (reasonToggle) {
+        const reasonText = card.querySelector('.pick-reason');
+        reasonText.textContent = property.top_pick_reason.trim();
+        reasonToggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const open = reasonText.hidden;
+            reasonText.hidden = !open;
+            reasonToggle.setAttribute('aria-expanded', String(open));
+        });
+    }
+
+    // Add event listeners — ignore clicks on the compare checkbox, agent contact links and the reason dropdown.
     card.addEventListener("click", (e) => {
-        if (!e.target.closest('.compare-checkbox') && !e.target.closest('.agent-action')) {
+        if (!e.target.closest('.compare-checkbox') && !e.target.closest('.agent-action') && !e.target.closest('.pick-reason-toggle')) {
             openModal(property);
         }
     });
@@ -562,7 +595,6 @@ const createPropertyCard = (property, opts = {}) => {
 
 const CURATED_RAILS = [
     { flag: 'is_top_pick', title: 'CW Top Picks', note: 'rated most highly by our advisers' },
-    { flag: 'is_fast_selling', title: 'Fast-Selling', note: 'units being taken up quickly' },
     { flag: 'is_sold_out', title: 'Sold Out', note: 'ask about secondary-market units' },
 ];
 
@@ -598,7 +630,7 @@ const renderCards = () => {
         rail.style.padding = "4px 0 4px";
         rail.style.maxWidth = "100%";
         picks.forEach(prop => {
-            const card = createPropertyCard(prop, { variant: 'split', rail: true });
+            const card = createPropertyCard(prop, { variant: 'split', rail: true, skipTag: flag });
             card.classList.add("snap-start");
             rail.appendChild(card);
         });

@@ -98,6 +98,13 @@ def iter_records(table: Table, *, max_records=None, **options):
 
 # ---------------------------- Command ---------------------------------
 
+def _fields(rec):
+    """A record's fields with surrounding spaces removed from the column
+    names. Airtable keeps a stray space typed into a column title (the live
+    base has " Top Pick Reason"), and an exact-name lookup then finds nothing."""
+    return {str(name).strip(): value for name, value in (rec.get("fields") or {}).items()}
+
+
 class Command(BaseCommand):
     help = (
         "Sync Airtable (properties/configurations/images/amenities) to Postgres "
@@ -317,7 +324,7 @@ class Command(BaseCommand):
 
         for rec in records:
             rid = rec.get("id")
-            f = rec.get("fields", {})
+            f = _fields(rec)
             if not rid:
                 continue
 
@@ -365,7 +372,7 @@ class Command(BaseCommand):
         out: List[Dict[str, Any]] = []
         for rec in records:
             rid = rec.get("id")
-            f = rec.get("fields", {})
+            f = _fields(rec)
             linked = f.get("Property") or []
             if not rid or not linked:
                 continue
@@ -388,7 +395,7 @@ class Command(BaseCommand):
         out: List[Dict[str, Any]] = []
         for rec in records:
             rid = rec.get("id")
-            f = rec.get("fields", {})
+            f = _fields(rec)
             linked = f.get("Property") or []
             if not rid or not linked:
                 continue
@@ -419,7 +426,7 @@ class Command(BaseCommand):
         out: List[Dict[str, Any]] = []
         for rec in records:
             rid = rec.get("id")
-            f = rec.get("fields", {})
+            f = _fields(rec)
             linked = f.get("Property") or []
             if not rid or not linked:
                 continue
@@ -449,7 +456,7 @@ class Command(BaseCommand):
         out: List[Dict[str, Any]] = []
         for rec in records:
             rid = rec.get("id")
-            f = rec.get("fields", {})
+            f = _fields(rec)
             linked = f.get("Property") or []
             if not rid or not linked:
                 continue

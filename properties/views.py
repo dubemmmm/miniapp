@@ -76,6 +76,7 @@ PROPERTY_PREFETCHES = (
     # cached set without an extra .order_by() query (avoids an N+1).
     Prefetch('progress_updates', queryset=PropertyProgress.objects.order_by('-update_date')),
     'progress_updates__images',
+    'agent',    # linked agent profile, for the photo on the card
 )
 
 # Sanity bounds (naira per square metre) used to exclude data-entry errors from
@@ -233,8 +234,8 @@ CURATED_SECTION_LIMIT = 8
 
 
 def _curated_sections():
-    """Card lists for the three curated sections (CW Top Picks, Fast-Selling,
-    Sold-Out), driven by the Airtable-synced flags on Property. Shared by the
+    """Card lists for the curated sections (CW Top Picks, Sold-Out), driven by
+    the Airtable-synced flags on Property. Fast-selling is a tag on each card. Shared by the
     public homepage and the reports page. Unlike the other card rows these are
     hand-picked, so they are never trimmed to fill whole rows and a listing
     without a photo still shows (on the fallback tile)."""
@@ -254,7 +255,6 @@ def _curated_sections():
     )
     return {
         'top_picks': cards(base.filter(is_top_pick=True)),
-        'fast_selling': cards(base.filter(is_fast_selling=True)),
         'sold_out': cards(under_construction_sold_out),
     }
 
@@ -481,6 +481,12 @@ def get_user_initials(user):
     return (user.username[:2] if user.username else "NA").upper()
 
 
+def _agent_avatar_url(request, profile):
+    """The face crop for the card circle, or the full photo until one exists."""
+    image = profile.avatar or profile.photo
+    return request.build_absolute_uri(image.url) if image else ''
+
+
 def format_date_as_quarter(date_obj):
     """Convert a date object to quarter format (e.g., 'Q1 2028')"""
     if not date_obj:
@@ -628,6 +634,8 @@ def build_property_payload(
             'longitude': float(prop.longitude) if prop.longitude else 0,
             'contact_name': prop.contact_name or '',
             'contact_phone': prop.contact_phone or '',
+            # Photo of the agent this listing is linked to; cards fall back to initials without one.
+            'agent_photo': _agent_avatar_url(request, prop.agent) if prop.agent_id else '',
             'is_featured': prop.is_featured,
             'is_sold_out': prop.is_sold_out,
             'is_top_pick': prop.is_top_pick,
@@ -2099,9 +2107,15 @@ def public_homepage_view(request):
         'index_featured_property': index_featured_property,
         'featured_agents': featured_agents,
         'data_updated_at': timezone.now(),
+        'organization_jsonld': _organization_jsonld(request),
         **_curated_sections(),
     }
     return render(request, 'public_home.html', context)
+
+
+def _organization_jsonld(request):
+    from . import seo
+    return seo.organization_jsonld(seo.site_base(request))
 
 
 def _faq_jsonld(faqs):
@@ -2767,8 +2781,21 @@ def property_detail_view(request, property_pk):
     from crm.models import ClientActivity
     log_activity(request.user, ClientActivity.Event.PROPERTY_VIEW, related_property=prop)
 
+    from . import seo
+    page_url = seo.site_base(request) + reverse('property_detail', args=[prop.pk])
+    meta_description = seo.property_meta_description(
+        prop, min_price, [c.bedrooms for c in configurations],
+        format_date_as_quarter(prop.completion_date) if prop.completion_date else '',
+    )
+    share_image = prop.thumbnail.url if prop.thumbnail else ''
+    if share_image.startswith('/'):
+        share_image = seo.site_base(request) + share_image
+
     context = {
         'property': prop,
+        'meta_description': meta_description,
+        'share_image': share_image,
+        'property_jsonld': seo.property_jsonld(prop, page_url, share_image, meta_description, min_price),
         'images': images,
         'configurations': configurations,
         'amenities': amenities,

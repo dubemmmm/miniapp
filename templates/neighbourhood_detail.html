@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ meta_title }}</title>
     <meta name="description" content="{{ meta_description }}">
+    {% include "partials/seo_head.html" with og_title=meta_title og_description=meta_description no_canonical=True %}
     <link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{% url 'neighbourhood_detail' location_slug=market.slug %}">
     {% if limited %}<meta name="robots" content="noindex, follow">{% endif %}
 

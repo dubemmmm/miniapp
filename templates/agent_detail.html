@@ -143,7 +143,7 @@
                     {% if call_phone or whatsapp_url %}
                     <div class="cw-card-agent-row">
                         <div class="cw-card-agent-identity">
-                            <div class="cw-card-agent-avatar" style="background-image:url('{{ profile.photo.url }}');"></div>
+                            <div class="cw-card-agent-avatar" style="background-image:url('{% if profile.avatar %}{{ profile.avatar.url }}{% else %}{{ profile.photo.url }}{% endif %}');"></div>
                             <span>{{ display_name }}</span>
                         </div>
                         <div class="cw-card-agent-actions">

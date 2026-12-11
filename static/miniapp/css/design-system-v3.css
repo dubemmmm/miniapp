@@ -195,6 +195,36 @@ body {
 .status-v2.new .dot     { background: var(--navy); }
 .status-v2.tba          { background: var(--slate-100); color: var(--slate-500); }
 .status-v2.tba .dot     { background: var(--slate-400); }
+.status-v2.pick         { background: var(--navy); color: #fff; }
+.status-v2.pick .dot    { background: var(--gold); }
+.status-v2.fast         { background: #FDECE4; color: #A4421A; }
+.status-v2.fast .dot    { background: #E0662E; }
+
+/* Build status beside the area on a card: one colour per state */
+.card-split .card-status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-weight: 600; font-size: 12px; }
+.card-split .card-status .dot { width: 6px; height: 6px; border-radius: 50%; }
+.card-split .card-status.done          { background: #E7F6EF; color: #16774E; }
+.card-split .card-status.done .dot     { background: var(--green); }
+.card-split .card-status.building      { background: var(--gold-50); color: #8A6207; }
+.card-split .card-status.building .dot { background: var(--gold); }
+.card-split .card-status.tba           { background: var(--slate-100); color: var(--slate-600); }
+.card-split .card-status.tba .dot      { background: var(--slate-400); }
+
+/* Agent photo in place of the initials circle (faces sit near the top of a portrait) */
+.agent-row img.agent-photo { object-fit: cover; object-position: center top; padding: 0; background: var(--slate-100); }
+
+/* Staff-only review flag: bottom corner of the photo, away from the client-facing tag */
+.card-split .card-review { position: absolute; left: 10px; bottom: 10px; }
+
+/* "Why we picked it" dropdown on CW Top Pick cards */
+.pick-reason-toggle {
+  display: inline-flex; align-items: center; align-self: flex-start; gap: 5px; margin-top: 8px; padding: 0;
+  background: none; border: 0; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--navy);
+}
+.pick-reason-toggle svg { transition: transform .15s ease; }
+.pick-reason-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.pick-reason-toggle:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; border-radius: 4px; }
+.pick-reason { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--slate-600); white-space: normal; }
 /* Staff-only "needs review" flag — never shown to clients (see is_employee gate server-side) */
 .review-flag {
   width: 24px; height: 24px; border-radius: 50%;
@@ -473,7 +503,7 @@ body {
   display: flex; justify-content: space-between; align-items: flex-start; z-index: 3;
 }
 .card-split .card-info { padding: 11px 13px 12px; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; }
-.card-split .card-title { font-family: var(--font-display); font-weight: 400; font-size: 21px; color: var(--ink); line-height: 1.08; }
+.card-split .card-title { font-family: var(--font-display); font-weight: 400; font-size: 21px; color: var(--ink); line-height: 1.12; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .card-split .card-price { font-weight: 600; font-size: 15.5px; color: var(--ink); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; margin-top: 1px; }
 .card-split .card-subtitle { font-size: 12.5px; color: var(--slate-500); line-height: 1.3; }
 .card-split .card-divider { height: 1px; background: var(--slate-100); margin: 7px 0 3px; }

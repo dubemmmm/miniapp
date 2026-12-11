@@ -388,6 +388,17 @@ class UserProfileAdmin(admin.ModelAdmin):
     search_fields = ("user__username", "user__first_name", "user__last_name", "phone", "slug")
     readonly_fields = ("created_at",)
 
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        # A new photo gets a fresh face crop for the property cards, unless
+        # the editor uploaded their own avatar in the same save.
+        if 'photo' in form.changed_data and 'avatar' not in form.changed_data:
+            from .avatars import build_avatar
+            try:
+                build_avatar(obj)
+            except Exception:
+                self.message_user(request, "The photo was saved, but the card avatar could not be generated from it.", level='warning')
+
 
 @admin.register(EmailSignup)
 class EmailSignupAdmin(admin.ModelAdmin):

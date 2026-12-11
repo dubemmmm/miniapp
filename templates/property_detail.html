@@ -1,7 +1,13 @@
 {% extends "base.html" %}
 {% load static %}
 
-{% block title %}{{ property.name }} | CW Offplan Real Estate{% endblock %}
+{% block title %}{{ property.name }}, {{ property.get_location_display }} | Off-Plan Property in Lagos | CW Offplan Real Estate{% endblock %}
+
+{% block seo %}
+    <meta name="description" content="{{ meta_description }}">
+    {% include "partials/seo_head.html" with og_title=property.name og_description=meta_description og_image=share_image %}
+    <script type="application/ld+json">{{ property_jsonld|safe }}</script>
+{% endblock %}
 
 {% block extra_css %}
 <link rel="preconnect" href="https://fonts.googleapis.com">

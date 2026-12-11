@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import seo, views
 
 urlpatterns = [
     path('register/', views.register_view, name='register'),
@@ -35,5 +35,7 @@ urlpatterns = [
     path('portfolio/', views.temp_view, name='temp'),
     path('reports/', views.reports_view, name='reports'),
     path('reports/<slug:slug>/download/', views.report_download_view, name='report_download'),
+    path('robots.txt', seo.robots_txt, name='robots_txt'),
+    path('sitemap.xml', seo.sitemap_xml, name='sitemap_xml'),
     path('', views.public_homepage_view, name='home'),
 ]
