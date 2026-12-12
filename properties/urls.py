@@ -37,5 +37,6 @@ urlpatterns = [
     path('reports/<slug:slug>/download/', views.report_download_view, name='report_download'),
     path('robots.txt', seo.robots_txt, name='robots_txt'),
     path('sitemap.xml', seo.sitemap_xml, name='sitemap_xml'),
+    path(seo.GOOGLE_VERIFICATION_FILE, seo.google_site_verification, name='google_site_verification'),
     path('', views.public_homepage_view, name='home'),
 ]

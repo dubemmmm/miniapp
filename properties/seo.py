@@ -43,6 +43,17 @@ def robots_txt(request):
     return HttpResponse('\n'.join(lines), content_type='text/plain; charset=utf-8')
 
 
+# Google Search Console ownership check (the "HTML file" method): Google asks
+# for this exact file at the site root and expects this exact line back. It
+# must stay in place for as long as the property is verified this way.
+GOOGLE_VERIFICATION_FILE = 'google03b429ed18c038fe.html'
+
+
+@require_GET
+def google_site_verification(request):
+    return HttpResponse(f'google-site-verification: {GOOGLE_VERIFICATION_FILE}', content_type='text/html; charset=utf-8')
+
+
 def _sitemap_entries():
     """(path, lastmod date or None, priority) for every public page."""
     entries = [

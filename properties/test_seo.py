@@ -73,3 +73,8 @@ class SeoTests(TestCase):
         self.assertIn(by_stage.name, section)
         self.assertNotIn('Heights', section)           # completes in 2028
         self.assertEqual(section.count('class="cw-card"'), 2)
+
+    def test_google_verification_file_is_served_at_the_root(self):
+        response = self.client.get('/google03b429ed18c038fe.html')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content.decode(), 'google-site-verification: google03b429ed18c038fe.html')
