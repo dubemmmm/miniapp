@@ -622,6 +622,11 @@ class Report(models.Model):
     is_published = models.BooleanField(default=True, help_text="Uncheck to hide without deleting.")
     display_order = models.PositiveIntegerField(default=0, help_text="Lower numbers show first.")
     created_at = models.DateTimeField(auto_now_add=True)
+    # Set when the report comes from the Airtable "Reports" table (see
+    # properties/report_sync.py). Blank for reports added by hand here.
+    airtable_id = models.CharField(max_length=50, unique=True, null=True, blank=True, editable=False)
+    file_key = models.CharField(max_length=500, blank=True, editable=False)
+    cover_key = models.CharField(max_length=500, blank=True, editable=False)
 
     class Meta:
         ordering = ['display_order', '-published_at', '-created_at']

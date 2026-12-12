@@ -119,7 +119,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--only",
             type=str,
-            default="properties,configurations,images,amenities,progress",
+            default="properties,configurations,images,amenities,progress,reports",
             help="Comma list of domains to sync",
         )
         parser.add_argument(
@@ -312,7 +312,25 @@ class Command(BaseCommand):
             if watermarks:
                 self.stdout.write(f"Advanced watermark for: {', '.join(s.key for s, _ in watermarks)}")
 
+        if "reports" in only:
+            self._sync_reports(pat, base_id, prune=prune_missing, no_files=no_files)
+
         self.stdout.write(self.style.SUCCESS("✅ Airtable sync finished"))
+
+    def _sync_reports(self, pat, base_id, *, prune: bool, no_files: bool):
+        """The Reports table, after and apart from the property sync: whatever
+        goes wrong here is reported and skipped, never raised."""
+        from properties.report_sync import sync_reports
+        table_name = config("AIRTABLE_TABLE_REPORTS", "Reports")
+        try:
+            records = Table(pat, base_id, table_name).all()
+        except Exception as exc:
+            log.warning("Reports table '%s' could not be read: %s", table_name, exc)
+            self.stdout.write(self.style.WARNING(f"Skipped reports: could not read the '{table_name}' table"))
+            return
+        self.stdout.write(f"Fetched {len(records)} report records")
+        counts = sync_reports(records, prune=prune, no_files=no_files, write=self.stdout.write)
+        self.stdout.write("Reports: " + ", ".join(f"{n} {label}" for label, n in counts.items()))
 
     # --------------------------- Shapers ---------------------------------
 

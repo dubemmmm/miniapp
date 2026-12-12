@@ -234,8 +234,9 @@ CURATED_SECTION_LIMIT = 8
 
 
 def _curated_sections():
-    """Card lists for the curated sections (CW Top Picks, Sold-Out), driven by
-    the Airtable-synced flags on Property. Fast-selling is a tag on each card. Shared by the
+    """Card lists for the curated sections (CW Top Picks, Sold-Out, Completed).
+    The first two are driven by the Airtable-synced flags on Property; Completed
+    is worked out from the completion date and the latest progress update. Fast-selling is a tag on each card. Shared by the
     public homepage and the reports page. Unlike the other card rows these are
     hand-picked, so they are never trimmed to fill whole rows and a listing
     without a photo still shows (on the fallback tile)."""
@@ -253,9 +254,16 @@ def _curated_sections():
         .exclude(completion_date__lte=timezone.localdate())
         .exclude(progress_updates__is_latest=True, progress_updates__stage='completed')
     )
+    # Delivered: the completion date has passed, or the latest progress update
+    # says so. Most recently delivered first.
+    completed = base.filter(
+        Q(completion_date__lte=timezone.localdate())
+        | Q(progress_updates__is_latest=True, progress_updates__stage='completed')
+    ).distinct().order_by(F('completion_date').desc(nulls_last=True), '-created_at')
     return {
         'top_picks': cards(base.filter(is_top_pick=True)),
         'sold_out': cards(under_construction_sold_out),
+        'completed': [_property_card_data(p) for p in completed[:CURATED_SECTION_LIMIT]],
     }
 
 

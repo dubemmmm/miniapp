@@ -58,3 +58,18 @@ class SeoTests(TestCase):
         self.assertNotIn('Fast-Selling Properties', body)
         self.assertIn('Selling fast', body)
         self.assertIn('<link rel="canonical" href="https://example.test/">', body)
+
+    def test_homepage_completed_section_lists_delivered_buildings_only(self):
+        from properties.models import PropertyProgress
+        by_date = Property.objects.create(
+            name='Delivered By Date', location='Ikoyi', address='x', is_active=True, completion_date=date(2024, 3, 31),
+        )
+        by_stage = Property.objects.create(name='Delivered By Stage', location='Ikoyi', address='x', is_active=True)
+        PropertyProgress.objects.create(
+            property=by_stage, stage='completed', progress_percentage=100, update_date=date(2025, 1, 1), is_latest=True,
+        )
+        section = self.client.get('/').content.decode().split('id="completed"')[1].split('</section>')[0]
+        self.assertIn(by_date.name, section)
+        self.assertIn(by_stage.name, section)
+        self.assertNotIn('Heights', section)           # completes in 2028
+        self.assertEqual(section.count('class="cw-card"'), 2)

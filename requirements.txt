@@ -18,3 +18,4 @@ django-ratelimit>=4.0.0
 openai>=1.14
 
 opencv-python-headless>=4.10,<5
+pypdfium2>=4.30,<6

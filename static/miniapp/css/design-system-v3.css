@@ -1060,6 +1060,7 @@ button.cw-district { width: 100%; border: none; padding: 0; text-align: left; cu
 .cw-pill .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
 .cw-pill .dot.amber { background: var(--cw-sand-deep); }
 .cw-pill .dot.navy { background: var(--cw-navy); }
+.cw-pill .dot.green { background: #1F9D6B; }
 .cw-card-body { padding: 10px 4px 0; }
 .cw-card-loc { font-size: 13.5px; color: var(--cw-muted); }
 .cw-card-name { font-size: 16px; font-weight: 500; letter-spacing: -0.01em; margin: 2px 0 6px; }

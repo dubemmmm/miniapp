@@ -1,4 +1,4 @@
-{# Public property card. Expects `r` from properties.views._property_card_data; pass show_reason=True to print the Top Pick note. #}
+{# Public property card. Expects `r` from properties.views._property_card_data; pass show_reason=True to print the Top Pick note, show_completed=True to label the build as completed instead of its last recorded stage. #}
 <a href="{% url 'property_detail' property_pk=r.property.id %}" class="cw-card">
     <div class="cw-card-photo">
         {% if r.property.thumbnail %}
@@ -10,7 +10,8 @@
             {% if r.property.is_top_pick %}<span class="cw-pill"><i class="dot amber"></i>CW Top Pick</span>{% endif %}
             {% if r.property.is_fast_selling %}<span class="cw-pill"><i class="dot amber"></i>Selling fast</span>{% endif %}
             {% if r.property.is_sold_out %}<span class="cw-pill"><i class="dot navy"></i>Sold out</span>{% endif %}
-            {% if r.stage_label %}<span class="cw-pill"><i class="dot navy"></i>{{ r.stage_label }}</span>{% endif %}
+            {% if show_completed %}<span class="cw-pill"><i class="dot green"></i>Completed</span>
+            {% elif r.stage_label %}<span class="cw-pill"><i class="dot navy"></i>{{ r.stage_label }}</span>{% endif %}
         </div>
     </div>
     <div class="cw-card-body">

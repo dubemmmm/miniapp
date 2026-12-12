@@ -45,6 +45,14 @@ const extractNeighborhood = (address) => {
 // view", etc.) rather than a clean boolean, so we match on substrings.
 const WATERFRONT_KEYWORDS = ['waterfront', 'water front', 'waterview', 'water view', 'panoramic water'];
 
+// Delivered: the completion date has passed, or the newest progress update says so.
+// Mirrors the "completed" rule in properties.views._curated_sections.
+const isCompletedProperty = (property) => {
+    if (property.completion_date && new Date(property.completion_date) <= new Date()) return true;
+    const latest = (property.progress || [])[0];
+    return !!latest && latest.stage === 'Completed';
+};
+
 const isWaterfrontProperty = (property) => {
     const amenities = property.amenities || [];
     return amenities.some(a => {
@@ -312,7 +320,7 @@ const updateStats = (properties) => {
 
     const statCompleted = document.getElementById("statCompleted");
     if (statCompleted) {
-        const completedCount = properties.filter(p => new Date(p.completion_date) <= new Date()).length;
+        const completedCount = properties.filter(isCompletedProperty).length;
         statCompleted.textContent = completedCount;
     }
 };
@@ -497,9 +505,9 @@ const createPropertyCard = (property, opts = {}) => {
     const topControls = `<div style="display:flex;gap:8px;align-items:center;">${favoriteButtonTemplate(property)}${compareCheckbox}</div>`;
 
     // Completed vs. still-building vs. no known date: a small coloured label beside the area, under the price.
-    const isCompleted = property.completion_date && new Date(property.completion_date) <= new Date();
-    const buildStatus = property.completion_date ? (isCompleted ? 'Completed' : 'In progress') : 'Timeline TBA';
-    const statusClass = property.completion_date ? (isCompleted ? 'done' : 'building') : 'tba';
+    const isCompleted = isCompletedProperty(property);
+    const buildStatus = isCompleted ? 'Completed' : (property.completion_date ? 'In progress' : 'Timeline TBA');
+    const statusClass = isCompleted ? 'done' : (property.completion_date ? 'building' : 'tba');
     // Staff-only: needs_review only ever arrives in the payload for employee
     // viewers (see build_property_payload), so window.isInternalUser is a
     // belt-and-suspenders check, not the only gate.
@@ -596,6 +604,7 @@ const createPropertyCard = (property, opts = {}) => {
 const CURATED_RAILS = [
     { flag: 'is_top_pick', title: 'CW Top Picks', note: 'rated most highly by our advisers' },
     { flag: 'is_sold_out', title: 'Sold Out', note: 'ask about secondary-market units' },
+    { test: prop => isCompletedProperty(prop), title: 'Completed', note: 'delivered and ready to view' },
 ];
 
 const renderCards = () => {
@@ -615,8 +624,8 @@ const renderCards = () => {
 
     // Curated rails (flags synced from Airtable) sit above the location rails
     // and respect the active filters like everything else on the page.
-    CURATED_RAILS.forEach(({ flag, title, note }) => {
-        const picks = filteredProperties.filter(prop => prop[flag]);
+    CURATED_RAILS.forEach(({ flag, test, title, note }) => {
+        const picks = filteredProperties.filter(test || (prop => prop[flag]));
         if (!picks.length) return;
         const section = document.createElement("div");
         section.className = "space-y-4";
@@ -1077,7 +1086,7 @@ const openModal = (property) => {
     document.getElementById("modalPrice").textContent = formatCurrency(minConfig.price);
     document.getElementById("modalCompletionDate").textContent = `Completion: ${new Date(property.completion_date).toLocaleDateString()}`;
 
-    const isCompleted = new Date(property.completion_date) <= new Date();
+    const isCompleted = isCompletedProperty(property);
     const statusClass = isCompleted ? statusStyles.completed : statusStyles.in_progress;
     document.getElementById("modalStatusBadge").className = `status-v2 ${isCompleted ? 'available' : 'progress'}`;
     document.getElementById("modalStatusBadge").innerHTML = `<span class="dot"></span>${isCompleted ? 'Completed' : 'In Progress'}`;
