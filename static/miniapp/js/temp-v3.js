@@ -525,12 +525,18 @@ const createPropertyCard = (property, opts = {}) => {
     const tag = FLAG_TAGS.find(([flag]) => flag !== skipTag && property[flag]);
     const flagTag = tag ? `<span class="status-v2 ${tag[1]}"><span class="dot"></span>${tag[2]}</span>` : '';
     const hasReason = property.is_top_pick && (property.top_pick_reason || '').trim();
+    // The adviser's note sits on the photo: a small chip, and the note itself
+    // opens over the photo, so the card keeps its height. Text is set below
+    // with textContent, never as HTML.
     const reasonBlock = hasReason ? `
-            <button type="button" class="pick-reason-toggle" aria-expanded="false">
+            <button type="button" class="pick-why" aria-expanded="false">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.9 20.6l1.4-6.8L2.2 9.1l6.9-.8z"/></svg>
                 <span>Why we picked it</span>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
             </button>
-            <p class="pick-reason" hidden></p>` : '';
+            <div class="pick-note" hidden>
+                <div class="pick-note-label">Why we picked it</div>
+                <p class="pick-note-text"></p>
+            </div>` : '';
 
     if (rail) { card.style.width = width + "px"; card.style.flex = "0 0 " + width + "px"; }
 
@@ -547,31 +553,36 @@ const createPropertyCard = (property, opts = {}) => {
                 ${topControls}
             </div>
             ${reviewBadge ? `<div class="card-review">${reviewBadge}</div>` : ''}
+            ${reasonBlock}
         </div>
         <div class="card-info">
             <div class="card-title">${property.name}</div>
             <div class="card-price">${formatCurrency(minConfig.price)}</div>
             <div class="card-subtitle">${neighborhood || property.location || ''}${(neighborhood || property.location) ? ' · ' : ''}<span class="card-status ${statusClass}"><span class="dot"></span>${buildStatus}</span></div>
-            ${reasonBlock}
             ${agentRowTemplate(property)}
         </div>`;
 
-    // "Why we picked it": opens the adviser's note inside the card.
-    const reasonToggle = card.querySelector('.pick-reason-toggle');
-    if (reasonToggle) {
-        const reasonText = card.querySelector('.pick-reason');
-        reasonText.textContent = property.top_pick_reason.trim();
-        reasonToggle.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const open = reasonText.hidden;
-            reasonText.hidden = !open;
-            reasonToggle.setAttribute('aria-expanded', String(open));
-        });
+    // "Why we picked it": hover (or tap, on touch screens) shows the note over the photo.
+    const whyChip = card.querySelector('.pick-why');
+    if (whyChip) {
+        const note = card.querySelector('.pick-note');
+        note.querySelector('.pick-note-text').textContent = property.top_pick_reason.trim();
+        const setOpen = (open) => {
+            note.hidden = !open;
+            whyChip.setAttribute('aria-expanded', String(open));
+        };
+        whyChip.addEventListener('click', (e) => { e.stopPropagation(); setOpen(note.hidden); });
+        note.addEventListener('click', (e) => { e.stopPropagation(); setOpen(false); });
+        if (window.matchMedia('(hover: hover)').matches) {
+            whyChip.addEventListener('mouseenter', () => setOpen(true));
+            card.querySelector('.card-img-wrap').addEventListener('mouseleave', () => setOpen(false));
+        }
+        whyChip.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
     }
 
-    // Add event listeners — ignore clicks on the compare checkbox, agent contact links and the reason dropdown.
+    // Add event listeners — ignore clicks on the compare checkbox, agent contact links and the Top Pick note.
     card.addEventListener("click", (e) => {
-        if (!e.target.closest('.compare-checkbox') && !e.target.closest('.agent-action') && !e.target.closest('.pick-reason-toggle')) {
+        if (!e.target.closest('.compare-checkbox') && !e.target.closest('.agent-action') && !e.target.closest('.pick-why') && !e.target.closest('.pick-note')) {
             openModal(property);
         }
     });
@@ -1085,6 +1096,25 @@ const openModal = (property) => {
     const minConfig = property.configurations.reduce((min, c) => c.price < min.price ? c : min);
     document.getElementById("modalPrice").textContent = formatCurrency(minConfig.price);
     document.getElementById("modalCompletionDate").textContent = `Completion: ${new Date(property.completion_date).toLocaleDateString()}`;
+
+    // CW Top Pick note, above the description. Built here so both portfolio
+    // templates get it without their own markup.
+    const descriptionEl = document.getElementById("modalDescription");
+    if (descriptionEl) {
+        let pickNote = document.getElementById("modalPickNote");
+        const reason = property.is_top_pick ? (property.top_pick_reason || '').trim() : '';
+        if (reason && !pickNote) {
+            pickNote = document.createElement('div');
+            pickNote.id = "modalPickNote";
+            pickNote.className = "modal-pick-note";
+            pickNote.innerHTML = '<div class="modal-pick-label">CW Top Pick · why we picked it</div><p></p>';
+            descriptionEl.parentNode.insertBefore(pickNote, descriptionEl);
+        }
+        if (pickNote) {
+            pickNote.hidden = !reason;
+            pickNote.querySelector('p').textContent = reason;
+        }
+    }
 
     const isCompleted = isCompletedProperty(property);
     const statusClass = isCompleted ? statusStyles.completed : statusStyles.in_progress;
