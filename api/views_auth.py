@@ -139,15 +139,27 @@ class MeView(APIView):
         data = serializer.validated_data
         user = request.user
 
+        staff_fields = [field for field in ('whatsapp_number', 'bio') if field in data]
+        profile = getattr(user, 'profile', None)
+        if staff_fields and not (profile and profile.is_employee):
+            return Response({'errors': {field: ['Only staff have this setting.'] for field in staff_fields}},
+                            status=status.HTTP_400_BAD_REQUEST)
+
         changed = [field for field in ('first_name', 'last_name') if field in data]
         for field in changed:
             setattr(user, field, data[field])
         if changed:
             user.save(update_fields=changed)
-        if 'phone' in data:
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            profile.phone = data['phone']
-            profile.save(update_fields=['phone'])
+
+        profile_fields = [field for field in ('phone', 'whatsapp_number', 'bio') if field in data]
+        if profile_fields:
+            # Reuse the instance already cached on the user, so the response reflects the save.
+            if profile is None:
+                profile = UserProfile.objects.create(user=user)
+                user.profile = profile
+            for field in profile_fields:
+                setattr(profile, field, data[field])
+            profile.save(update_fields=profile_fields)
         return Response(MeSerializer(user, context={'request': request}).data)
 
 

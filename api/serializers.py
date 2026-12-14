@@ -49,13 +49,14 @@ class MeSerializer(serializers.ModelSerializer):
     photo = serializers.SerializerMethodField()
     is_available = serializers.SerializerMethodField()
     capabilities = serializers.SerializerMethodField()
+    staff_profile = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             'id', 'username', 'email', 'first_name', 'last_name', 'full_name', 'initials',
             'role', 'is_employee', 'can_share_properties', 'phone', 'photo',
-            'is_available', 'capabilities',
+            'is_available', 'capabilities', 'date_joined', 'staff_profile',
         ]
 
     def _profile(self, user):
@@ -102,10 +103,42 @@ class MeSerializer(serializers.ModelSerializer):
         }
 
 
+    def get_staff_profile(self, user):
+        """Staff only: what the public sees about them, and for agents their
+        lead figures. None for clients."""
+        profile = self._profile(user)
+        if not profile or not profile.is_employee:
+            return None
+        split = AgentDetailSerializer._split
+        request = self.context.get('request')
+        # The public page only exists once a headshot is uploaded.
+        path = f'/agents/{profile.slug}/' if profile.photo and profile.slug else None
+        return {
+            'job_title': profile.job_title or 'Off-plan Specialist',
+            'bio': profile.bio,
+            'whatsapp_number': profile.whatsapp_number,
+            'years_at_cw': profile.years_at_cw,
+            'coverage': split(profile.coverage_locations),
+            'specialties': split(profile.property_specialties),
+            'public_url': request.build_absolute_uri(path) if request and path else path,
+            'lead_stats': {
+                'open': profile.current_open_leads,
+                'overdue': profile.current_overdue_leads,
+                'response_score': profile.response_score,
+                'total_assigned': profile.total_leads_assigned,
+                'total_won': profile.total_leads_won,
+            } if profile.role == 'agent' else None,
+        }
+
+
 class ProfileUpdateSerializer(serializers.Serializer):
     first_name = serializers.CharField(max_length=30, required=False)
     last_name = serializers.CharField(max_length=30, required=False)
     phone = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    # Staff only: shown on their public agent page. Job title, coverage and
+    # specialties stay with administrators (the last two steer lead assignment).
+    whatsapp_number = serializers.CharField(max_length=20, required=False, allow_blank=True)
+    bio = serializers.CharField(max_length=2000, required=False, allow_blank=True)
 
 
 # ---------------------------------------------------------------------------

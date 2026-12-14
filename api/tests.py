@@ -141,6 +141,32 @@ class AuthTests(ApiTestCase):
         self.assertEqual(response.data['first_name'], 'Chioma')
         self.assertEqual(self.client.get('/api/v1/me/').data['phone'], '08031112222')
 
+    def test_staff_profile_is_for_staff_only(self):
+        self.login(self.client_user)
+        self.assertIsNone(self.client.get('/api/v1/me/').data['staff_profile'])
+        response = self.client.patch('/api/v1/me/', {'bio': 'I sell flats.', 'first_name': 'Sneaky'})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('bio', response.data['errors'])
+        self.client_user.refresh_from_db()
+        self.assertEqual(self.client_user.first_name, 'Client')  # nothing was half-saved
+
+        self.login(self.agent)
+        response = self.client.patch('/api/v1/me/', {'bio': 'Ikoyi specialist.', 'whatsapp_number': '08030001111'})
+        self.assertEqual(response.status_code, 200, response.content)
+        staff = response.data['staff_profile']
+        self.assertEqual((staff['bio'], staff['whatsapp_number']), ('Ikoyi specialist.', '08030001111'))
+        self.assertEqual(staff['job_title'], 'Off-plan Specialist')
+        self.assertIsNone(staff['public_url'])  # no headshot, so no public page yet
+        self.assertEqual(staff['lead_stats']['open'], 0)
+
+        # Fields that steer lead assignment are not editable from here.
+        self.client.patch('/api/v1/me/', {'coverage_locations': 'Everywhere', 'job_title': 'CEO'})
+        self.agent.profile.refresh_from_db()
+        self.assertEqual((self.agent.profile.coverage_locations, self.agent.profile.job_title), ('', ''))
+
+        self.login(self.admin)
+        self.assertIsNone(self.client.get('/api/v1/me/').data['staff_profile']['lead_stats'])
+
     def test_password_change_signs_other_devices_out(self):
         old = self.login(self.client_user)
         response = self.client.post('/api/v1/auth/password/', {
