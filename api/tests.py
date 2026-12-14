@@ -212,6 +212,10 @@ class BrowsingTests(ApiTestCase):
         self.assertEqual((card['min_bedrooms'], card['max_bedrooms']), (2, 4))
         self.assertNotIn('needs_review', card)
         self.assertEqual(home.data['stats']['total_developments'], 1)
+        self.assertEqual(home.data['stats']['avg_price_per_sqm_display'], '₦2.83M')
+        self.assertEqual(home.data['stats']['launch_count'], 0)
+        self.assertIsNone(home.data['hero'])  # no listing has a photo yet
+        self.assertIsNone(home.data['priciest_district'])  # two units is too small a sample
 
         meta = self.client.get('/api/v1/meta/')
         self.assertEqual(meta.status_code, 200, meta.content)

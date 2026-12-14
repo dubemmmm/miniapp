@@ -19,8 +19,9 @@ from properties.models import (
 )
 from properties.selectors import filter_properties
 from properties.views import (
-    PUBLIC_PRICE_MAX, _card_queryset, _curated_sections, _district_overview,
-    _format_naira_compact, _foundation_properties, _prefer_classified,
+    PUBLIC_PRICE_MAX, _card_queryset, _citywide_psqm, _curated_sections, _district_overview,
+    _format_naira_compact, _foundation_properties, _hero_property, _prefer_classified,
+    _priciest_district,
 )
 
 from .permissions import IsEmployee
@@ -87,21 +88,34 @@ class HomeView(APIView):
         prefetch_related_objects(everything, 'agent__user')
 
         context = card_context(request)
+        overview = _district_overview(active)
         districts = [
             {
                 'label': d['label'], 'value': d['value'], 'slug': d['slug'], 'count': d['count'],
                 'avg_price_per_sqm_display': d['avg_psqm_display'],
                 'image': request.build_absolute_uri(d['image_url']) if d['image_url'] else None,
             }
-            for d in _district_overview(active)[:5]
+            for d in overview[:5]
         ]
+        hero = _hero_property(active)
+        priciest = _priciest_district(overview)
         return Response({
             'stats': {
                 'total_developments': active.count(),
                 'total_units': PropertyConfiguration.objects.filter(property__is_active=True).count(),
                 'district_count': active.exclude(location='').exclude(location='Others')
                                         .values('location').distinct().count(),
+                'avg_price_per_sqm_display': _format_naira_compact(_citywide_psqm()['avg_psqm']),
+                'launch_count': _foundation_properties().count(),
             },
+            # The photo behind the landing screen's headline, as on the website.
+            'hero': {
+                'id': hero.pk, 'name': hero.name, 'location': hero.get_location_display(),
+                'image': file_url(request, hero.thumbnail),
+            } if hero else None,
+            'priciest_district': {
+                'label': priciest['label'], 'avg_price_per_sqm_display': priciest['avg_psqm_display'],
+            } if priciest else None,
             'featured': PropertyCardSerializer(featured, context=context).data if featured else None,
             **{name: PropertyCardSerializer(props, many=True, context=context).data
                for name, props in rows.items()},

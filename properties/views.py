@@ -2006,6 +2006,47 @@ def _district_overview(active_properties):
     return districts
 
 
+def _citywide_psqm():
+    """Average price per sqm across every active unit with a sane price and
+    floor area: {'avg_psqm', 'sample_size'}."""
+    valid_configs = PropertyConfiguration.objects.filter(
+        property__is_active=True,
+        square_footage__gt=0,
+        price__isnull=False,
+        price__gt=0,
+    ).annotate(
+        psqm=ExpressionWrapper(
+            F('price') / F('square_footage'),
+            output_field=DecimalField(max_digits=20, decimal_places=2),
+        )
+    ).filter(psqm__gte=PUBLIC_PSQM_MIN, psqm__lte=PUBLIC_PSQM_MAX)
+    return valid_configs.aggregate(avg_psqm=Avg('psqm'), sample_size=Count('id'))
+
+
+def _priciest_district(districts):
+    """The district with the highest average price per sqm among those with a
+    reliable sample, or None."""
+    reliable = [d for d in districts if d['sample_size'] and d['sample_size'] >= 3 and d['avg_psqm']]
+    return max(reliable, key=lambda d: d['avg_psqm']) if reliable else None
+
+
+def _hero_property(active_properties):
+    """The listing whose photo fronts the homepage: the hand-picked flagship,
+    or the highest-value listing with a photo if that one is ever renamed or
+    deactivated (price outliers excluded)."""
+    return (
+        active_properties.filter(name__iexact="Metropolitan Towers")
+        .exclude(thumbnail='').exclude(thumbnail__isnull=True)
+        .first()
+        or active_properties
+        .exclude(thumbnail='').exclude(thumbnail__isnull=True)
+        .annotate(max_config_price=Max('configurations__price'))
+        .filter(max_config_price__isnull=False, max_config_price__lt=PUBLIC_PRICE_MAX)
+        .order_by('-max_config_price')
+        .first()
+    )
+
+
 def public_homepage_view(request):
     """Public market-intelligence homepage — the site root.
 
@@ -2020,49 +2061,21 @@ def public_homepage_view(request):
     """
     active_properties = Property.objects.filter(is_active=True)
 
-    valid_configs = PropertyConfiguration.objects.filter(
-        property__is_active=True,
-        square_footage__gt=0,
-        price__isnull=False,
-        price__gt=0,
-    ).annotate(
-        psqm=ExpressionWrapper(
-            F('price') / F('square_footage'),
-            output_field=DecimalField(max_digits=20, decimal_places=2),
-        )
-    ).filter(psqm__gte=PUBLIC_PSQM_MIN, psqm__lte=PUBLIC_PSQM_MAX)
-
-    citywide = valid_configs.aggregate(avg_psqm=Avg('psqm'), sample_size=Count('id'))
+    citywide = _citywide_psqm()
 
     districts = _district_overview(active_properties)
     max_district_psqm = max((d['avg_psqm'] for d in districts if d['avg_psqm']), default=None)
 
     # A real (not fabricated) editorial line for the trends area: whichever
     # district has the highest avg psqm among those with a reliable sample.
-    priciest_district = None
-    reliable = [d for d in districts if d['sample_size'] and d['sample_size'] >= 3 and d['avg_psqm']]
-    if reliable:
-        priciest_district = max(
-            reliable,
-            key=lambda d: d['avg_psqm'],
-        )
+    priciest_district = _priciest_district(districts)
 
     # A real property image for the top hero banner. Prefer a hand-picked
     # flagship listing (genuinely strong photography); fall back to the
     # highest-value active listing with a thumbnail if that one's ever
     # renamed or deactivated — excluding the same price outliers kept out
     # of the public psqm figures.
-    hero_property = (
-        active_properties.filter(name__iexact="Metropolitan Towers")
-        .exclude(thumbnail='').exclude(thumbnail__isnull=True)
-        .first()
-        or active_properties
-        .exclude(thumbnail='').exclude(thumbnail__isnull=True)
-        .annotate(max_config_price=Max('configurations__price'))
-        .filter(max_config_price__isnull=False, max_config_price__lt=PUBLIC_PRICE_MAX)
-        .order_by('-max_config_price')
-        .first()
-    )
+    hero_property = _hero_property(active_properties)
 
     # The "Off-plan Index" feature card just under the hero — this is the one
     # admins actually control via Property.is_featured (same pin as the
