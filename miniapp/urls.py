@@ -24,6 +24,9 @@ from properties.views import custom_logout_view
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    # Mobile app API. Listed before properties.urls, which owns the older
+    # /api/... endpoints the website's own pages call.
+    path('api/v1/', include('api.urls')),
     # Before properties.urls: the assistant owns /api/chat/ and hands over to
     # the n8n proxy itself when it is switched off.
     path('', include('assistant.urls')),

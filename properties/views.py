@@ -25,6 +25,7 @@ from .location_utils import (
     extract_location, LOCATION_CHOICES, TRACKED_LOCATION_SLUGS,
     location_slug, location_from_slug, pair_slug, parse_pair_slug,
 )
+from .selectors import agent_whatsapp_url, filter_properties, property_whatsapp_url
 from .markets import (
     MARKETS, MARKET_MIN_PROJECTS, market_from_slug, market_properties, qualifying_markets,
 )
@@ -181,6 +182,7 @@ def _property_card_data(prop):
     latest_progress = next(iter(prop.progress_updates.all()), None)
     return {
         'property': prop,
+        'starting_price': cheapest.price if cheapest else None,
         'starting_price_display': _format_naira_compact(cheapest.price) if cheapest else None,
         'psqm_display': _format_naira_compact(psqm),
         'stage_label': latest_progress.get_stage_display() if latest_progress else None,
@@ -1973,6 +1975,37 @@ def favorites_view(request):
     return render(request, 'favorites.html', context)
 
 
+def _district_overview(active_properties):
+    """One entry per tracked area that has listings (count, average price per
+    sqm, a representative photo), busiest first. Shared by the public homepage
+    and the mobile API's home feed."""
+    districts = []
+    for loc_value, loc_label in LOCATION_CHOICES:
+        if loc_value == 'Others':
+            continue
+        stats = _district_stats(loc_value)
+        if stats['count'] == 0:
+            continue
+        rep_property = (
+            active_properties.filter(location=loc_value)
+            .exclude(thumbnail='').exclude(thumbnail__isnull=True)
+            .order_by('-created_at')
+            .first()
+        )
+        districts.append({
+            'label': loc_label,
+            'value': loc_value,
+            'slug': location_slug(loc_value),
+            'count': stats['count'],
+            'avg_psqm': stats['avg_psqm'],
+            'avg_psqm_display': stats['avg_psqm_display'],
+            'sample_size': stats['sample_size'],
+            'image_url': rep_property.thumbnail.url if rep_property and rep_property.thumbnail else None,
+        })
+    districts.sort(key=lambda d: d['count'], reverse=True)
+    return districts
+
+
 def public_homepage_view(request):
     """Public market-intelligence homepage — the site root.
 
@@ -2001,30 +2034,7 @@ def public_homepage_view(request):
 
     citywide = valid_configs.aggregate(avg_psqm=Avg('psqm'), sample_size=Count('id'))
 
-    districts = []
-    for loc_value, loc_label in LOCATION_CHOICES:
-        if loc_value == 'Others':
-            continue
-        stats = _district_stats(loc_value)
-        if stats['count'] == 0:
-            continue
-        rep_property = (
-            active_properties.filter(location=loc_value)
-            .exclude(thumbnail='').exclude(thumbnail__isnull=True)
-            .order_by('-created_at')
-            .first()
-        )
-        districts.append({
-            'label': loc_label,
-            'value': loc_value,
-            'slug': location_slug(loc_value),
-            'count': stats['count'],
-            'avg_psqm': stats['avg_psqm'],
-            'avg_psqm_display': stats['avg_psqm_display'],
-            'sample_size': stats['sample_size'],
-            'image_url': rep_property.thumbnail.url if rep_property and rep_property.thumbnail else None,
-        })
-    districts.sort(key=lambda d: d['count'], reverse=True)
+    districts = _district_overview(active_properties)
     max_district_psqm = max((d['avg_psqm'] for d in districts if d['avg_psqm']), default=None)
 
     # A real (not fabricated) editorial line for the trends area: whichever
@@ -2330,15 +2340,8 @@ def agent_detail_view(request, agent_slug):
             group['image_url'] = item['property'].thumbnail.url
     locations_served = sorted(locations_served.values(), key=lambda g: -g['count'])
 
-    whatsapp_url = ''
     raw_phone = profile.whatsapp_number or profile.phone
-    if raw_phone:
-        import urllib.parse
-        wa_digits = ''.join(c for c in raw_phone if c.isdigit())
-        if wa_digits.startswith('0'):
-            wa_digits = '234' + wa_digits[1:]
-        wa_msg = f"Hi {display_name}, I found your profile on CW Offplan Real Estate and would like to get in touch."
-        whatsapp_url = f"https://wa.me/{wa_digits}?text={urllib.parse.quote(wa_msg)}"
+    whatsapp_url = agent_whatsapp_url(profile, display_name)
 
     return render(request, 'agent_detail.html', {
         'profile': profile,
@@ -2483,107 +2486,8 @@ def temp_view(request):
         'max_square_footage': request.GET.get('max_square_footage', ''),
     }
 
-    # Apply filters
-    if filters['search']:
-        properties =properties.filter(
-            Q(name__icontains=filters['search']) |
-            Q(address__icontains=filters['search']) |
-            Q(description__icontains=filters['search'])
-        )
-    
-    if filters['luxury_status']:
-        properties = properties.filter(luxury_status=filters['luxury_status'])
-    
-    # Filter by configuration fields (price, bedrooms, bathrooms)
-    if filters['min_price']:
-        try:
-            min_price = float(filters['min_price'])
-            properties = properties.filter(configurations__price__gte=min_price, configurations__is_available=True)
-        except ValueError:
-            pass
-    
-    if filters['max_price']:
-        try:
-            max_price = float(filters['max_price'])
-            properties = properties.filter(configurations__price__lte=max_price, configurations__is_available=True)
-        except ValueError:
-            pass
-    
-    if filters['min_bedrooms']:
-        try:
-            min_bedrooms = int(filters['min_bedrooms'])
-            properties = properties.filter(configurations__bedrooms__gte=min_bedrooms, configurations__is_available=True)
-        except ValueError:
-            pass
-    
-    if filters['max_bedrooms']:
-        try:
-            max_bedrooms = int(filters['max_bedrooms'])
-            properties = properties.filter(configurations__bedrooms__lte=max_bedrooms, configurations__is_available=True)
-        except ValueError:
-            pass
-    
-    if filters['min_bathrooms']:
-        try:
-            min_bathrooms = int(filters['min_bathrooms'])
-            properties = properties.filter(configurations__bathrooms__gte=min_bathrooms, configurations__is_available=True)
-        except ValueError:
-            pass
-    
-    if filters['max_bathrooms']:
-        try:
-            max_bathrooms = int(filters['max_bathrooms'])
-            properties = properties.filter(configurations__bathrooms__lte=max_bathrooms, configurations__is_available=True)
-        except ValueError:
-            pass
-    
-    # Filter by completion quarter and year
-    if filters['completion_quarter'] and filters['completion_year']:
-        try:
-            quarter = int(filters['completion_quarter'])
-            year = int(filters['completion_year'])
-
-            # Map quarter to date range
-            quarter_dates = {
-                1: (1, 1, 3, 31),    # Q1: Jan 1 - Mar 31
-                2: (4, 1, 6, 30),    # Q2: Apr 1 - Jun 30
-                3: (7, 1, 9, 30),    # Q3: Jul 1 - Sep 30
-                4: (10, 1, 12, 31),  # Q4: Oct 1 - Dec 31
-            }
-
-            if quarter in quarter_dates:
-                start_month, start_day, end_month, end_day = quarter_dates[quarter]
-                start_date = datetime(year, start_month, start_day).date()
-                end_date = datetime(year, end_month, end_day).date()
-
-                # Filter properties with completion date within the quarter
-                properties = properties.filter(
-                    completion_date__gte=start_date,
-                    completion_date__lte=end_date
-                )
-        except (ValueError, TypeError):
-            pass
-        
-    # square footage filters (based on configurations)
-    if filters['min_square_footage']:
-        try:
-            min_sqft = int(filters['min_square_footage'])
-            properties = properties.filter(
-                configurations__square_footage__gte=min_sqft,
-                configurations__is_available=True
-            )
-        except ValueError:
-            pass
-
-    if filters['max_square_footage']:
-        try:
-            max_sqft = int(filters['max_square_footage'])
-            properties = properties.filter(
-                configurations__square_footage__lte=max_sqft,
-                configurations__is_available=True
-            )
-        except ValueError:
-            pass
+    # Apply filters (shared with the mobile API)
+    properties = filter_properties(properties, filters)
 
     properties = properties.distinct()
 
@@ -2769,21 +2673,7 @@ def property_detail_view(request, property_pk):
     min_price = prop.get_min_price()
 
     # Prefilled WhatsApp enquiry deep link (same message format as the listing cards).
-    whatsapp_url = ''
-    if prop.contact_phone:
-        import urllib.parse
-        loc = prop.address.split(',')[0].strip() if prop.address else ''
-        price_str = f"₦{min_price:,.0f}" if min_price else "Price on Request"
-        greeting = prop.contact_name or 'there'
-        wa_msg = (
-            f"Hi {greeting}, I'm interested in {prop.name}"
-            f"{f' in {loc}' if loc else ''} listed at {price_str}. "
-            f"Please send me more details. {request.build_absolute_uri()}"
-        )
-        wa_digits = ''.join(c for c in prop.contact_phone if c.isdigit())
-        if wa_digits.startswith('0'):
-            wa_digits = '234' + wa_digits[1:]
-        whatsapp_url = f"https://wa.me/{wa_digits}?text={urllib.parse.quote(wa_msg)}"
+    whatsapp_url = property_whatsapp_url(prop, min_price, request.build_absolute_uri())
 
     from crm.activity import log_activity
     from crm.models import ClientActivity

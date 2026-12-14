@@ -16,6 +16,8 @@ django-csp
 resend>=2.0.0
 django-ratelimit>=4.0.0
 openai>=1.14
+djangorestframework==3.16.0
+djangorestframework-simplejwt==5.5.0
 
 opencv-python-headless>=4.10,<5
 pypdfium2>=4.30,<6

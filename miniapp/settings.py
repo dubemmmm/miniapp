@@ -57,11 +57,14 @@ INSTALLED_APPS = [
     'allauth.account',
     'allauth.socialaccount',
     'allauth.socialaccount.providers.google',
+    'rest_framework',
+    'rest_framework_simplejwt.token_blacklist',  # lets the app's logout revoke a refresh token
 
     # Local apps
     'properties',
     'crm',
     'assistant',
+    'api',
     "storages",
 ]
 
@@ -338,6 +341,43 @@ CHAT_MODEL = config('CHAT_MODEL', default='anthropic/claude-opus-5.5')
 # Site-wide ceiling on visitor messages per day; the spending backstop.
 CHAT_DAILY_MESSAGE_CAP = config('CHAT_DAILY_MESSAGE_CAP', default=1500, cast=int)
 N8N_CHAT_WEBHOOK_URL = config('N8N_CHAT_WEBHOOK_URL', default='')
+
+# Mobile API (/api/v1/, the api app). Token auth only: the website's session
+# cookies are deliberately not accepted here, so these endpoints need no CSRF
+# token and a browser session can't be used to drive them.
+from datetime import timedelta
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework_simplejwt.authentication.JWTAuthentication'],
+    # Closed by default: a view is public only if it says so itself.
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    'DEFAULT_PARSER_CLASSES': ['rest_framework.parsers.JSONParser'],
+    'TEST_REQUEST_DEFAULT_FORMAT': 'json',
+    'DEFAULT_PAGINATION_CLASS': 'api.pagination.StandardPagination',
+    # Only views that set throttle_scope are limited. Counters live in the
+    # local-memory cache, i.e. per gunicorn worker, so the real ceiling is
+    # rate x workers; move CACHES to Redis if these need to be exact.
+    'DEFAULT_THROTTLE_CLASSES': ['rest_framework.throttling.ScopedRateThrottle'],
+    'DEFAULT_THROTTLE_RATES': {
+        'auth': '10/min',
+        'register': '10/hour',
+        'enquiry': '10/hour',
+    },
+    # nginx sits in front of gunicorn and appends the real client address.
+    'NUM_PROXIES': 1,
+}
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=60),
+    # Each refresh hands back a new refresh token and retires the old one, so
+    # a stolen token stops working the next time the real app refreshes.
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
+    # Tokens issued before a password change stop working.
+    'CHECK_REVOKE_TOKEN': True,
+}
 
 # CARTO Basemaps API key (dashboard map tiles)
 CARTO_API_KEY = config('CARTO_API_KEY', default='')

@@ -1,11 +1,9 @@
-import hashlib
 import json
 import logging
 
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.paginator import Paginator
-from django.db import transaction
 from django.db.models import F, Q
 from django.http import JsonResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -13,15 +11,14 @@ from django.utils import timezone
 from django.views import View
 from django.views.generic import DetailView, ListView, TemplateView
 
-from crm.assignment import assign_agent
 from crm.forms import EnquiryForm, ShortlistForm
 from crm.mixins import AdminOnlyMixin, CRMAccessMixin
 from crm.activity import log_activity
-from crm.models import (
-    ActivityLog, ClientActivity, EmailLog, FollowUp, Lead, LeadAssignment, LeadSource, SLAConfig,
+from crm.models import ActivityLog, ClientActivity, EmailLog, FollowUp, Lead, SLAConfig
+from crm.services import (
+    ServiceError, can_work_lead, change_lead_status, log_lead_activity, reassign_lead,
+    schedule_followup, submit_general_request, submit_property_enquiry,
 )
-from crm.services import create_and_assign_lead, safe_enqueue as _safe_enqueue
-from crm.utils import compute_sla_deadline, get_client_ip
 from properties.models import Property, UserProfile
 
 logger = logging.getLogger(__name__)
@@ -68,133 +65,12 @@ def enquiry_submit(request, property_pk):
     if not form.is_valid():
         return JsonResponse({'errors': form.errors}, status=400)
 
-    data = form.cleaned_data
-    ip = get_client_ip(request)
-    ip_hash = hashlib.sha256(ip.encode()).hexdigest()
-
-    sla_config = SLAConfig.get()
-    dedup_hours = sla_config.dedup_window_hours
-
-    # --- Deduplication check ---
-    from datetime import timedelta
-    dedup_cutoff = timezone.now() - timedelta(hours=dedup_hours)
-    existing_lead = Lead.objects.filter(
-        email=data['email'],
-        related_property=prop,
-        is_duplicate=False,
-        created_at__gte=dedup_cutoff,
-    ).first()
-
-    if existing_lead:
-        # Mark this submission as a duplicate and re-send confirmation
-        Lead.objects.create(
-            related_property=prop,
-            property_title_snapshot=existing_lead.property_title_snapshot,
-            property_location_snapshot=existing_lead.property_location_snapshot,
-            property_url_snapshot=existing_lead.property_url_snapshot,
-            first_name=data['first_name'],
-            last_name=data['last_name'],
-            email=data['email'],
-            phone=data.get('phone', ''),
-            message=data['message'],
-            ip_address_hash=ip_hash,
-            is_duplicate=True,
-            duplicate_of=existing_lead,
-            sla_deadline=existing_lead.sla_deadline,
-            consent_given=data.get('consent', False),
-            lead_status=Lead.Status.NEW,
-            followup_status=Lead.FollowUpStatus.NOT_STARTED,
-        )
-        # Re-send confirmation using existing lead's agent
-        from crm.tasks import send_visitor_confirmation
-        transaction.on_commit(lambda: _safe_enqueue(send_visitor_confirmation, str(existing_lead.id)))
-        _increment_rate(request)
-        return JsonResponse({'success': True})
-
-    # --- Create Lead + Assignment (atomic) ---
-    sla_deadline = compute_sla_deadline(timezone.now(), sla_config)
-
-    with transaction.atomic():
-        # Build property URL snapshot
-        try:
-            prop_url = request.build_absolute_uri(f'/property/{prop.pk}/')
-        except Exception:
-            prop_url = ''
-
-        lead = Lead.objects.create(
-            related_property=prop,
-            property_title_snapshot=prop.name,
-            property_location_snapshot=prop.address,
-            property_url_snapshot=prop_url,
-            first_name=data['first_name'],
-            last_name=data['last_name'],
-            email=data['email'],
-            phone=data.get('phone', ''),
-            message=data['message'],
-            ip_address_hash=ip_hash,
-            sla_deadline=sla_deadline,
-            consent_given=data.get('consent', False),
-            lead_status=Lead.Status.NEW,
-            followup_status=Lead.FollowUpStatus.NOT_STARTED,
-            utm_source=request.session.get('utm_source', ''),
-            utm_medium=request.session.get('utm_medium', ''),
-            utm_campaign=request.session.get('utm_campaign', ''),
-            utm_term=request.session.get('utm_term', ''),
-        )
-
-        ActivityLog.objects.create(
-            lead=lead,
-            actor=None,
-            event_type=ActivityLog.EventType.LEAD_CREATED,
-            note=f"Lead created from property detail page for {prop.name}",
-        )
-
-        # Assign agent (row-locked inside assign_agent)
-        agent_profile, score_snapshot, reason = assign_agent(lead)
-
-        agent_user = agent_profile.user if agent_profile else None
-
-        LeadAssignment.objects.create(
-            lead=lead,
-            agent=agent_user,
-            assigned_by=None,
-            assignment_reason=reason,
-            score_snapshot=score_snapshot,
-            is_current=True,
-        )
-
-        if agent_profile:
-            UserProfile.objects.filter(pk=agent_profile.pk).update(
-                current_open_leads=agent_profile.current_open_leads + 1,
-                total_leads_assigned=agent_profile.total_leads_assigned + 1,
-                last_assigned_at=timezone.now(),
-            )
-
-        ActivityLog.objects.create(
-            lead=lead,
-            actor=None,
-            event_type=ActivityLog.EventType.AGENT_ASSIGNED,
-            new_value=agent_user.get_full_name() if agent_user else 'Unassigned',
-            note=f"Agent assigned via {reason}",
-        )
-
-        # Enqueue emails after the transaction commits
-        from crm.tasks import send_visitor_confirmation, send_agent_notification
-        lead_id = str(lead.id)
-        transaction.on_commit(lambda: _safe_enqueue(send_visitor_confirmation, lead_id))
-        transaction.on_commit(lambda: _safe_enqueue(send_agent_notification, lead_id))
+    # Dedup, lead creation, assignment and emails: shared with the mobile API.
+    submit_property_enquiry(request, prop, form.cleaned_data)
 
     log_activity(request.user, ClientActivity.Event.ENQUIRY, related_property=prop)
     _increment_rate(request)
     return JsonResponse({'success': True})
-
-
-SHORTLIST_SOURCES = {
-    'shortlist': ('neighbourhood-shortlist', 'Neighbourhood page: curated shortlist'),
-    'guide': ('guide-download', 'Neighbourhood page: guide download'),
-    'access': ('access-request', 'Private access request'),
-    'report': ('report-download', 'Reports page: report download'),
-}
 
 
 def request_shortlist(request):
@@ -203,12 +79,9 @@ def request_shortlist(request):
 
     Runs the same pipeline as a property enquiry (dedup, Lead, activity log,
     agent assignment, confirmation and agent emails) but for a lead that has no
-    single property: the market is carried in the location snapshot, so agent
-    coverage matching still works. Returns JSON for the in-page fetch handler.
+    single property; see crm.services.submit_general_request. Returns JSON for
+    the in-page fetch handler.
     """
-    from properties.markets import market_from_slug
-    from properties.models import NeighbourhoodProfile
-
     if request.method != 'POST':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
@@ -228,108 +101,12 @@ def request_shortlist(request):
     form = ShortlistForm(request.POST)
     if not form.is_valid():
         return JsonResponse({'errors': form.errors}, status=400)
-    data = form.cleaned_data
 
-    market = market_from_slug(data['market']) if data.get('market') else None
-    intent = data['intent']
-    if intent == 'guide':
-        profile = NeighbourhoodProfile.objects.filter(market_slug=market.slug).first()
-        if not (profile and profile.guide_file):
-            return JsonResponse({'error': 'This guide is not available yet.'}, status=404)
-        title = f"the {market.label} market guide"
-    elif intent == 'access':
-        title = 'private access'
-    elif intent == 'report':
-        report = form.report_obj
-        market = None  # a report isn't tied to one neighbourhood
-        title = f"the report: {report.title}"[:200]
-    else:
-        title = 'a curated shortlist'
-    location = f"{market.label}, Lagos" if market else 'Lagos'
-    if intent == 'report':
-        # The confirmation email links straight to the document, so the visitor
-        # also has it in their inbox (snapshot is a URLField, max 200 chars).
-        file_url = request.build_absolute_uri(report.file.url)
-        page_url = file_url if len(file_url) <= 200 else request.build_absolute_uri('/reports/')
-    elif market:
-        page_url = request.build_absolute_uri(f'/neighbourhoods/{market.slug}/')
-    else:
-        page_url = request.build_absolute_uri('/request-access/')
-
-    if intent == 'report':
-        message_lines = [f"Report download: {report.title}"]
-    elif intent == 'access':
-        message_lines = [
-            'Private access request: wants a client account.',
-            f"Area of interest: {market.label}" if market else 'Area of interest: not stated',
-        ]
-    else:
-        message_lines = [
-            f"{'Guide download' if intent == 'guide' else 'Curated shortlist request'} from the {market.label} page.",
-        ]
-    if data.get('budget'):
-        message_lines.append(f"Budget: {data['budget']}")
-    if data.get('bedrooms'):
-        message_lines.append(f"Bedrooms: {data['bedrooms']}")
-    if data.get('message'):
-        message_lines.append(f"\n{data['message']}")
-    message = '\n'.join(message_lines)
-
-    ip_hash = hashlib.sha256(get_client_ip(request).encode()).hexdigest()
-    sla_config = SLAConfig.get()
-    from datetime import timedelta
-    cutoff = timezone.now() - timedelta(hours=sla_config.dedup_window_hours)
-    existing = Lead.objects.filter(
-        email=data['email'], related_property__isnull=True,
-        property_title_snapshot=title, property_location_snapshot=location,
-        is_duplicate=False, created_at__gte=cutoff,
-    ).first()
-
-    if existing is None:
-        source_slug, source_name = SHORTLIST_SOURCES[intent]
-        source, _ = LeadSource.objects.get_or_create(slug=source_slug, defaults={'name': source_name})
-        if intent == 'report':
-            created_note = f"Lead created from the reports page ({source_name})."
-        elif market and intent != 'access':
-            created_note = f"Lead created from the {market.label} neighbourhood page ({source_name})."
-        else:
-            created_note = f"Lead created from the access request page ({source_name})."
-        with transaction.atomic():
-            lead = create_and_assign_lead(
-                request=request, sla_config=sla_config, created_note=created_note,
-                related_property=None,
-                property_title_snapshot=title,
-                property_location_snapshot=location,
-                property_url_snapshot=page_url,
-                first_name=data['first_name'], last_name=data['last_name'],
-                email=data['email'], phone=data.get('phone', ''),
-                message=message,
-                source=source,
-                ip_address_hash=ip_hash,
-                consent_given=data.get('consent', False),
-            )
-            if intent == 'access':
-                # Auto-issue an invitation code a few minutes after the
-                # initial confirmation, rather than waiting on an admin to
-                # hand one out manually (see crm.tasks.send_invitation_code).
-                from crm.tasks import send_invitation_code
-                lead_id = str(lead.id)
-                transaction.on_commit(lambda: _safe_enqueue(send_invitation_code, lead_id, countdown=300))
-    else:
-        # Same person, same request, inside the dedup window: record it as a
-        # duplicate and just re-send their confirmation.
-        Lead.objects.create(
-            related_property=None,
-            property_title_snapshot=title, property_location_snapshot=location,
-            property_url_snapshot=page_url,
-            first_name=data['first_name'], last_name=data['last_name'],
-            email=data['email'], phone=data.get('phone', ''), message=message,
-            ip_address_hash=ip_hash, is_duplicate=True, duplicate_of=existing,
-            sla_deadline=existing.sla_deadline, consent_given=data.get('consent', False),
-            lead_status=Lead.Status.NEW, followup_status=Lead.FollowUpStatus.NOT_STARTED,
-        )
-        from crm.tasks import send_visitor_confirmation
-        transaction.on_commit(lambda: _safe_enqueue(send_visitor_confirmation, str(existing.id)))
+    try:
+        result = submit_general_request(request, form)
+    except ServiceError as exc:
+        return JsonResponse({'error': exc.message}, status=exc.status)
+    intent, market, profile, report = (result[k] for k in ('intent', 'market', 'profile', 'report'))
 
     _increment_rate(request)
     response = {'success': True}
@@ -463,12 +240,10 @@ class LeadDetailView(CRMAccessMixin, DetailView):
 class UpdateLeadStatusView(CRMAccessMixin, View):
     def post(self, request, pk):
         lead = get_object_or_404(Lead, pk=pk)
-        profile = getattr(request.user, 'profile', None)
 
         # Agent can only update their own leads
-        if profile and profile.role == 'agent':
-            if not lead.assignments.filter(agent=request.user, is_current=True).exists():
-                return JsonResponse({'error': 'Permission denied'}, status=403)
+        if not can_work_lead(request.user, lead):
+            return JsonResponse({'error': 'Permission denied'}, status=403)
 
         try:
             body = json.loads(request.body)
@@ -476,36 +251,10 @@ class UpdateLeadStatusView(CRMAccessMixin, View):
             return JsonResponse({'error': 'Invalid JSON'}, status=400)
 
         new_status = body.get('status')
-        if new_status not in dict(Lead.Status.choices):
-            return JsonResponse({'error': 'Invalid status'}, status=400)
-
-        old_status = lead.lead_status
-        lead.lead_status = new_status
-
-        # Mark closed_at for terminal statuses
-        if new_status in (Lead.Status.WON, Lead.Status.LOST, Lead.Status.UNRESPONSIVE):
-            lead.closed_at = timezone.now()
-            lead.followup_status = Lead.FollowUpStatus.COMPLETED
-            # Decrement agent's open leads counter
-            assignment = lead.assignments.filter(is_current=True).first()
-            if assignment and assignment.agent:
-                UserProfile.objects.filter(user=assignment.agent).update(
-                    current_open_leads=max(0, assignment.agent.profile.current_open_leads - 1)
-                )
-                if new_status == Lead.Status.WON:
-                    UserProfile.objects.filter(user=assignment.agent).update(
-                        total_leads_won=assignment.agent.profile.total_leads_won + 1
-                    )
-
-        lead.save()
-
-        ActivityLog.objects.create(
-            lead=lead,
-            actor=request.user,
-            event_type=ActivityLog.EventType.STATUS_CHANGED,
-            old_value=old_status,
-            new_value=new_status,
-        )
+        try:
+            change_lead_status(lead, new_status, request.user)
+        except ServiceError as exc:
+            return JsonResponse({'error': exc.message}, status=exc.status)
 
         return JsonResponse({'success': True, 'new_status': new_status})
 
@@ -530,50 +279,7 @@ class ReassignLeadView(AdminOnlyMixin, View):
             return JsonResponse({'error': 'agent_id required'}, status=400)
 
         new_agent = get_object_or_404(User, pk=agent_user_id, is_active=True)
-
-        with transaction.atomic():
-            # Supersede current assignment
-            now = timezone.now()
-            old_assignment = lead.assignments.filter(is_current=True).first()
-            if old_assignment:
-                # Adjust old agent's counters
-                if old_assignment.agent:
-                    UserProfile.objects.filter(user=old_assignment.agent).update(
-                        current_open_leads=max(0, old_assignment.agent.profile.current_open_leads - 1)
-                    )
-                old_assignment.is_current = False
-                old_assignment.unassigned_at = now
-                old_assignment.save(update_fields=['is_current', 'unassigned_at'])
-
-            LeadAssignment.objects.create(
-                lead=lead,
-                agent=new_agent,
-                assigned_by=request.user,
-                assignment_reason=LeadAssignment.Reason.MANUAL,
-                score_snapshot={},
-                is_current=True,
-                admin_note=admin_note,
-            )
-
-            # Update new agent's counters
-            UserProfile.objects.filter(user=new_agent).update(
-                current_open_leads=new_agent.profile.current_open_leads + 1,
-                total_leads_assigned=new_agent.profile.total_leads_assigned + 1,
-                last_assigned_at=now,
-            )
-
-            ActivityLog.objects.create(
-                lead=lead,
-                actor=request.user,
-                event_type=ActivityLog.EventType.AGENT_REASSIGNED,
-                old_value=old_assignment.agent.get_full_name() if old_assignment and old_assignment.agent else 'Unassigned',
-                new_value=new_agent.get_full_name(),
-                note=admin_note,
-            )
-
-        # Notify new agent
-        from crm.tasks import send_agent_notification
-        transaction.on_commit(lambda: _safe_enqueue(send_agent_notification, str(lead.id)))
+        reassign_lead(lead, new_agent, request.user, admin_note)
 
         return JsonResponse({'success': True})
 
@@ -585,45 +291,25 @@ class ReassignLeadView(AdminOnlyMixin, View):
 class LogActivityView(CRMAccessMixin, View):
     def post(self, request, pk):
         lead = get_object_or_404(Lead, pk=pk)
-        profile = getattr(request.user, 'profile', None)
 
         # Agents can only log against their own leads
-        if profile and profile.role == 'agent':
-            if not lead.assignments.filter(agent=request.user, is_current=True).exists():
-                return JsonResponse({'error': 'Permission denied'}, status=403)
+        if not can_work_lead(request.user, lead):
+            return JsonResponse({'error': 'Permission denied'}, status=403)
 
         try:
             body = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Invalid JSON'}, status=400)
 
-        event_type = body.get('event_type')
-        contact_method = body.get('contact_method', '')
-        note = body.get('note', '')
-        is_private = body.get('is_private', False)
-
-        valid_events = [e[0] for e in ActivityLog.EventType.choices]
-        if event_type not in valid_events:
-            return JsonResponse({'error': 'Invalid event_type'}, status=400)
-
-        ActivityLog.objects.create(
-            lead=lead,
-            actor=request.user,
-            event_type=event_type,
-            contact_method=contact_method,
-            note=note,
-            is_private=is_private,
-        )
-
-        # If a contact event, move followup_status forward if it was NOT_STARTED
-        contact_events = {
-            ActivityLog.EventType.CALL_LOGGED,
-            ActivityLog.EventType.EMAIL_SENT,
-            ActivityLog.EventType.WHATSAPP_LOGGED,
-        }
-        if event_type in contact_events and lead.followup_status == Lead.FollowUpStatus.NOT_STARTED:
-            lead.followup_status = Lead.FollowUpStatus.IN_PROGRESS
-            lead.save(update_fields=['followup_status', 'updated_at'])
+        try:
+            log_lead_activity(
+                lead, request.user, body.get('event_type'),
+                contact_method=body.get('contact_method', ''),
+                note=body.get('note', ''),
+                is_private=body.get('is_private', False),
+            )
+        except ServiceError as exc:
+            return JsonResponse({'error': exc.message}, status=exc.status)
 
         return JsonResponse({'success': True})
 
@@ -635,6 +321,10 @@ class LogActivityView(CRMAccessMixin, View):
 class AddFollowUpView(CRMAccessMixin, View):
     def post(self, request, pk):
         lead = get_object_or_404(Lead, pk=pk)
+
+        # Agents can only schedule against their own leads
+        if not can_work_lead(request.user, lead):
+            return JsonResponse({'error': 'Permission denied'}, status=403)
 
         try:
             body = json.loads(request.body)
@@ -652,28 +342,8 @@ class AddFollowUpView(CRMAccessMixin, View):
         due_at = parse_datetime(due_at_str)
         if not due_at:
             return JsonResponse({'error': 'Invalid due_at format. Use ISO 8601.'}, status=400)
-        if timezone.is_naive(due_at):
-            due_at = timezone.make_aware(due_at)
 
-        # Default to the current agent for this lead
-        assignment = lead.assignments.filter(is_current=True).first()
-        agent_user = assignment.agent if assignment else None
-
-        followup = FollowUp.objects.create(
-            lead=lead,
-            agent=agent_user,
-            due_at=due_at,
-            followup_type=followup_type,
-            notes=notes,
-            created_by=request.user,
-        )
-
-        ActivityLog.objects.create(
-            lead=lead,
-            actor=request.user,
-            event_type=ActivityLog.EventType.FOLLOWUP_SCHEDULED,
-            note=f"{followup.get_followup_type_display()} scheduled for {due_at.strftime('%d %b %Y %H:%M')} UTC",
-        )
+        followup = schedule_followup(lead, request.user, due_at, followup_type, notes)
 
         return JsonResponse({'success': True, 'followup_id': str(followup.id)})
 
