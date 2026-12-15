@@ -354,6 +354,65 @@ class BrowsingTests(ApiTestCase):
         self.assertFalse(self.client.delete(f'/api/v1/properties/{self.prop.pk}/featured/').data['is_featured'])
 
 
+class MarketTests(ApiTestCase):
+    """Neighbourhood pages and comparisons: the website's own figures as data."""
+
+    def test_neighbourhood_list_needs_enough_projects(self):
+        listing = self.client.get('/api/v1/neighbourhoods/')
+        self.assertEqual(listing.status_code, 200, listing.content)
+        self.assertEqual(listing.data, {'areas': [], 'subs': []})  # one project is too few
+
+        make_property('Ikoyi Two')
+        make_property('Ikoyi Three')
+        listing = self.client.get('/api/v1/neighbourhoods/')
+        self.assertEqual([area['slug'] for area in listing.data['areas']], ['ikoyi'])
+        area = listing.data['areas'][0]
+        self.assertEqual((area['label'], area['kind'], area['count']), ('Ikoyi', 'area', 3))
+        self.assertEqual(area['avg_psqm_display'], '₦2.83M')
+
+    def test_neighbourhood_detail_is_public(self):
+        page = self.client.get('/api/v1/neighbourhoods/ikoyi/')
+        self.assertEqual(page.status_code, 200, page.content)
+        self.assertEqual(page.data['label'], 'Ikoyi')
+        self.assertTrue(page.data['limited'])
+        self.assertEqual(page.data['stats']['count'], 1)
+        self.assertEqual(page.data['stats']['avg_psqm_display'], '₦2.83M')
+        self.assertEqual(page.data['insights']['total_units'], 2)
+        self.assertIn('Ikoyi has 1 off-plan development', page.data['overview'])
+        self.assertTrue(page.data['faqs'][0]['question'].startswith('What is the average price'))
+        self.assertTrue(all(link['slug'].count('-vs-') == 1 for link in page.data['compare_links']))
+        self.assertEqual(page.data['listings'], [])  # cards need a photo
+        self.assertNotIn('props', page.data)
+
+        self.assertEqual(self.client.get('/api/v1/neighbourhoods/atlantis/').status_code, 404)
+
+    def test_comparisons(self):
+        chooser = self.client.get('/api/v1/compare/')
+        self.assertEqual(chooser.status_code, 200, chooser.content)
+        slugs = {option['slug'] for option in chooser.data['options']}
+        self.assertLessEqual({'ikoyi', 'lekki', 'victoria-island'}, slugs)
+        self.assertIn('ikoyi-vs-lekki', [pair['slug'] for pair in chooser.data['pairs']])
+
+        make_property('Lekki Court', location='Lekki', address='4 Admiralty Way, Lekki, Lagos')
+        for pair in ('ikoyi-vs-lekki', 'lekki-vs-ikoyi'):  # either order
+            result = self.client.get(f'/api/v1/compare/{pair}/')
+            self.assertEqual(result.status_code, 200, result.content)
+            self.assertEqual(result.data['slug'], 'ikoyi-vs-lekki')
+            self.assertEqual((result.data['a']['label'], result.data['b']['label']), ('Ikoyi', 'Lekki'))
+            self.assertEqual(result.data['a']['psqm_share'], 1.0)
+            self.assertEqual(result.data['rows'][0], {'label': 'Active developments', 'a': '1', 'b': '1', 'bars': False})
+            self.assertIn('fewer than 10 verified prices', result.data['caveat'])
+
+        for bad in ('ikoyi-vs-ikoyi', 'ikoyi-vs-atlantis', 'ikoyi'):
+            self.assertEqual(self.client.get(f'/api/v1/compare/{bad}/').status_code, 404, bad)
+
+    def test_website_pages_still_render(self):
+        for path in ('/neighbourhoods/', '/neighbourhoods/ikoyi/', '/compare/', '/compare/ikoyi-vs-lekki/'):
+            response = self.client.get(path, HTTP_HOST='localhost')
+            self.assertEqual(response.status_code, 200, path)
+        self.assertEqual(self.client.get('/compare/lekki-vs-ikoyi/', HTTP_HOST='localhost').status_code, 301)
+
+
 class EnquiryTests(ApiTestCase):
     def test_enquiry_creates_and_assigns_a_lead(self):
         response = self.enquire()

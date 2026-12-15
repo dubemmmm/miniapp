@@ -3,6 +3,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from . import views_auth as auth
 from . import views_crm as crm
+from . import views_markets as markets
 from . import views_properties as props
 
 app_name = 'api'
@@ -32,6 +33,10 @@ urlpatterns = [
     path('requests/', props.GeneralRequestView.as_view(), name='general_request'),
     path('agents/', props.AgentListView.as_view(), name='agent_list'),
     path('agents/<slug:slug>/', props.AgentDetailView.as_view(), name='agent_detail'),
+    path('neighbourhoods/', markets.NeighbourhoodListView.as_view(), name='neighbourhood_list'),
+    path('neighbourhoods/<slug:slug>/', markets.NeighbourhoodDetailView.as_view(), name='neighbourhood_detail'),
+    path('compare/', markets.ComparisonListView.as_view(), name='comparison_list'),
+    path('compare/<slug:pair>/', markets.ComparisonDetailView.as_view(), name='comparison_detail'),
     path('reports/', props.ReportListView.as_view(), name='report_list'),
     path('reports/<slug:slug>/download/', props.ReportDownloadView.as_view(), name='report_download'),
 

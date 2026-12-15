@@ -2162,9 +2162,10 @@ def _faq_jsonld(faqs):
     return json.dumps(data, ensure_ascii=False).replace('</', '<\\/')
 
 
-def neighbourhood_detail_view(request, location_slug):
-    """Public market page (an area like Ikoyi, or a sub-market like Banana
-    Island). Public, no login required, same as property_detail_view below.
+def neighbourhood_market_data(market):
+    """Everything a market page shows apart from its listing grid: the figures,
+    the copy, the selected projects and the nearby comparison. Shared by the
+    web page and the mobile API so the two can never disagree.
 
     Every figure is computed from tracked data. Editorial copy (overview,
     commentary, extra FAQs, guide) comes from NeighbourhoodProfile when an
@@ -2172,20 +2173,13 @@ def neighbourhood_detail_view(request, location_slug):
     """
     from .models import NeighbourhoodProfile
 
-    market = market_from_slug(location_slug)
-    if market is None:
-        raise Http404("Unknown neighbourhood")
-
     props = market_properties(market)
     stats = _market_stats(props)
-    limited = stats['count'] < MARKET_MIN_PROJECTS
     ins = _market_insights(props)
     citywide = _market_stats(Property.objects.filter(is_active=True))
 
     profile = NeighbourhoodProfile.objects.filter(market_slug=market.slug).first()
     editorial_overview = profile.overview.strip() if profile else ''
-    overview = editorial_overview or _default_overview(market.label, stats, ins)
-    editorial_commentary = profile.commentary.strip() if profile else ''
     faqs = _default_faqs(market.label, stats, ins)
     if profile:
         faqs += [(f.question, f.answer) for f in profile.faqs.all()]
@@ -2195,15 +2189,49 @@ def neighbourhood_detail_view(request, location_slug):
         # returned by the guide form endpoint once the visitor has left their details.
         guide = {'title': profile.guide_title or f"{market.label} off-plan market guide"}
 
-    rep_property = (
-        _card_queryset(props).order_by('-created_at').first()
-    )
-
     selected = [
         _property_card_data(p)
         for p in _card_queryset(props).filter(configurations__price__gt=0).distinct().order_by('-created_at')[:8]
     ]
-    selected = _even_rows(selected)
+    return {
+        'props': props,
+        'stats': stats,
+        'limited': stats['count'] < MARKET_MIN_PROJECTS,
+        'insights': ins,
+        'overview': editorial_overview or _default_overview(market.label, stats, ins),
+        'overview_is_editorial': bool(editorial_overview),
+        'editorial_commentary': profile.commentary.strip() if profile else '',
+        'commentary_points': _default_commentary(market.label, stats, ins, citywide, citywide['count']),
+        'faqs': faqs,
+        'guide': guide,
+        'rep_property': _card_queryset(props).order_by('-created_at').first(),
+        'selected': _even_rows(selected),
+        'nearby': _nearby_rows(market, stats['avg_psqm']),
+        'compare_links': [
+            {'label': dict(LOCATION_CHOICES)[v], 'slug': pair_slug(market.slug, other)}
+            for other, v in TRACKED_LOCATION_SLUGS.items() if other != market.slug
+        ] if market.kind == 'area' else [],
+    }
+
+
+def neighbourhood_visitor_preview(properties_qs, selected):
+    """What a visitor sees of a market's listings beyond the selected projects:
+    a short preview, and how many more sit behind sign-up."""
+    shown_ids = [c['property'].id for c in selected]
+    rest = properties_qs.exclude(id__in=shown_ids).order_by('-created_at')
+    listings = _even_rows([_property_card_data(prop) for prop in rest[:PUBLIC_LISTING_PREVIEW]])
+    return listings, max(rest.count() - len(listings), 0)
+
+
+def neighbourhood_detail_view(request, location_slug):
+    """Public market page (an area like Ikoyi, or a sub-market like Banana
+    Island). Public, no login required, same as property_detail_view below."""
+    market = market_from_slug(location_slug)
+    if market is None:
+        raise Http404("Unknown neighbourhood")
+
+    data = neighbourhood_market_data(market)
+    props, stats, rep_property = data.pop('props'), data['stats'], data.pop('rep_property')
 
     properties_qs = (
         _card_queryset(props).annotate(min_config_price=Min('configurations__price'))
@@ -2226,37 +2254,20 @@ def neighbourhood_detail_view(request, location_slug):
         # Visitors get a short preview (not repeating the selected projects);
         # the full inventory and sorting sit behind sign-up.
         page_obj = None
-        shown_ids = [c['property'].id for c in selected]
-        rest = properties_qs.exclude(id__in=shown_ids).order_by('-created_at')
-        listings = _even_rows([_property_card_data(prop) for prop in rest[:PUBLIC_LISTING_PREVIEW]])
-        gated_remaining = max(rest.count() - len(listings), 0)
+        listings, gated_remaining = neighbourhood_visitor_preview(properties_qs, data['selected'])
 
     label = market.label
     context = {
+        **data,
         'market': market,
-        'limited': limited,
         'location_label': label,
         'location_slug': market.slug,
-        'stats': stats,
-        'insights': ins,
-        'overview': overview,
-        'overview_is_editorial': bool(editorial_overview),
-        'editorial_commentary': editorial_commentary,
-        'commentary_points': _default_commentary(label, stats, ins, citywide, citywide['count']),
-        'faqs': faqs,
-        'faq_jsonld': _faq_jsonld(faqs),
-        'guide': guide,
-        'selected': selected,
-        'nearby': _nearby_rows(market, stats['avg_psqm']),
+        'faq_jsonld': _faq_jsonld(data['faqs']),
         'page_obj': page_obj,
         'listings': listings,
         'gated_remaining': gated_remaining,
         'sort': sort,
         'data_updated_at': timezone.now(),
-        'compare_links': [
-            {'label': dict(LOCATION_CHOICES)[v], 'slug': pair_slug(market.slug, other)}
-            for other, v in TRACKED_LOCATION_SLUGS.items() if other != market.slug
-        ] if market.kind == 'area' else [],
         'image_url': rep_property.thumbnail.url if rep_property and rep_property.thumbnail else None,
         'meta_title': f"{label} Off-Plan Property Market: {_plural(stats['count'], 'development')}"
                       + (f", {stats['avg_psqm_display']} avg/sqm" if stats['avg_psqm_display'] else "")
@@ -2279,8 +2290,9 @@ def request_access_view(request):
     })
 
 
-def neighbourhood_index_view(request):
-    """Public index of every market with enough tracked projects."""
+def neighbourhood_index_items():
+    """(areas, sub-markets): every market with enough tracked projects, each
+    with its stats and a representative listing. Shared with the mobile API."""
     areas, subs = [], []
     for m in MARKETS:
         qs = market_properties(m)
@@ -2291,10 +2303,17 @@ def neighbourhood_index_view(request):
         item = {
             'market': m,
             'stats': stats,
+            'rep_property': rep,
             'image_url': rep.thumbnail.url if rep and rep.thumbnail else None,
             'parent_label': market_from_slug(m.parent).label if m.parent else '',
         }
         (areas if m.kind == 'area' else subs).append(item)
+    return areas, subs
+
+
+def neighbourhood_index_view(request):
+    """Public index of every market with enough tracked projects."""
+    areas, subs = neighbourhood_index_items()
     return render(request, 'neighbourhoods_index.html', {
         'areas': areas,
         'subs': subs,
@@ -2386,39 +2405,26 @@ def _comparison_side(slug):
     }
 
 
-def compare_neighbourhoods_view(request, pair=None):
-    """Public neighbourhood-vs-neighbourhood comparison. Every figure comes from
-    the same _district_stats used on the homepage and district pages, so the
-    numbers can never disagree between pages. Public, no login required."""
-    if pair is None:
-        a, b = request.GET.get('a'), request.GET.get('b')
-        if a in TRACKED_LOCATION_SLUGS and b in TRACKED_LOCATION_SLUGS and a != b:
-            return redirect('compare_neighbourhoods', pair=pair_slug(a, b))
-        options = [{'slug': s, 'label': dict(LOCATION_CHOICES)[v]} for s, v in TRACKED_LOCATION_SLUGS.items()]
-        pairs = []
-        for x, y in combinations(options, 2):
-            sx, sy = _district_stats(TRACKED_LOCATION_SLUGS[x['slug']]), _district_stats(TRACKED_LOCATION_SLUGS[y['slug']])
-            pairs.append({'a': x, 'b': y, 'a_psqm': sx['avg_psqm_display'], 'b_psqm': sy['avg_psqm_display'],
-                          'slug': pair_slug(x['slug'], y['slug'])})
-        return render(request, 'compare_neighbourhoods.html', {
-            'chooser': True,
-            'options': options,
-            'pairs': pairs,
-            'data_updated_at': timezone.now(),
-            'meta_title': 'Compare Lagos Off-Plan Neighbourhoods | CW Offplan Real Estate',
-            'meta_description': 'Compare off-plan price per square metre, supply and new launches between Lagos neighbourhoods, side by side.',
-        })
+def comparison_options():
+    """The neighbourhoods that can be compared."""
+    return [{'slug': s, 'label': dict(LOCATION_CHOICES)[v]} for s, v in TRACKED_LOCATION_SLUGS.items()]
 
-    parsed = parse_pair_slug(pair)
-    if not parsed:
-        raise Http404("Unknown comparison")
-    slug_a, slug_b = parsed
-    if slug_a not in TRACKED_LOCATION_SLUGS or slug_b not in TRACKED_LOCATION_SLUGS or slug_a == slug_b:
-        raise Http404("Unknown comparison")
-    canonical = pair_slug(slug_a, slug_b)
-    if canonical != pair:
-        return redirect('compare_neighbourhoods', pair=canonical, permanent=True)
 
+def comparison_pairs():
+    """Every pair of comparable neighbourhoods with each side's average."""
+    pairs = []
+    for x, y in combinations(comparison_options(), 2):
+        sx, sy = _district_stats(TRACKED_LOCATION_SLUGS[x['slug']]), _district_stats(TRACKED_LOCATION_SLUGS[y['slug']])
+        pairs.append({'a': x, 'b': y, 'a_psqm': sx['avg_psqm_display'], 'b_psqm': sy['avg_psqm_display'],
+                      'slug': pair_slug(x['slug'], y['slug'])})
+    return pairs
+
+
+def neighbourhood_comparison(slug_a, slug_b):
+    """Two neighbourhoods side by side: both sides, the table rows and the
+    plain-language takeaways. Every figure comes from the same _district_stats
+    used on the homepage and district pages, so the numbers can never disagree
+    between pages. Shared by the web page and the mobile API."""
     a, b = _comparison_side(slug_a), _comparison_side(slug_b)
     sa, sb = a['stats'], b['stats']
 
@@ -2456,12 +2462,9 @@ def compare_neighbourhoods_view(request, pair=None):
         caveat = (f"{names}'s average rests on fewer than 10 verified prices, so treat it as indicative, "
                   "not definitive.")
 
-    max_psqm = max((x['stats']['avg_psqm'] for x in (a, b) if x['stats']['avg_psqm']), default=None)
-    verdict = takeaways[0] if takeaways else f"{a['label']} and {b['label']}, side by side."
-    return render(request, 'compare_neighbourhoods.html', {
-        'chooser': False,
-        'a': a, 'b': b, 'sides': [a, b], 'rows': rows, 'takeaways': takeaways, 'caveat': caveat, 'max_psqm': max_psqm,
-        'options': [{'slug': s, 'label': dict(LOCATION_CHOICES)[v]} for s, v in TRACKED_LOCATION_SLUGS.items()],
+    return {
+        'a': a, 'b': b, 'sides': [a, b], 'rows': rows, 'takeaways': takeaways, 'caveat': caveat,
+        'max_psqm': max((x['stats']['avg_psqm'] for x in (a, b) if x['stats']['avg_psqm']), default=None),
         'other_pairs': [
             {'label': f"{a['label']} vs {dict(LOCATION_CHOICES)[TRACKED_LOCATION_SLUGS[o]]}", 'slug': pair_slug(slug_a, o)}
             for o in TRACKED_LOCATION_SLUGS if o not in (slug_a, slug_b)
@@ -2469,6 +2472,41 @@ def compare_neighbourhoods_view(request, pair=None):
             {'label': f"{b['label']} vs {dict(LOCATION_CHOICES)[TRACKED_LOCATION_SLUGS[o]]}", 'slug': pair_slug(slug_b, o)}
             for o in TRACKED_LOCATION_SLUGS if o not in (slug_a, slug_b)
         ],
+    }
+
+
+def compare_neighbourhoods_view(request, pair=None):
+    """Public neighbourhood-vs-neighbourhood comparison. Public, no login required."""
+    if pair is None:
+        a, b = request.GET.get('a'), request.GET.get('b')
+        if a in TRACKED_LOCATION_SLUGS and b in TRACKED_LOCATION_SLUGS and a != b:
+            return redirect('compare_neighbourhoods', pair=pair_slug(a, b))
+        return render(request, 'compare_neighbourhoods.html', {
+            'chooser': True,
+            'options': comparison_options(),
+            'pairs': comparison_pairs(),
+            'data_updated_at': timezone.now(),
+            'meta_title': 'Compare Lagos Off-Plan Neighbourhoods | CW Offplan Real Estate',
+            'meta_description': 'Compare off-plan price per square metre, supply and new launches between Lagos neighbourhoods, side by side.',
+        })
+
+    parsed = parse_pair_slug(pair)
+    if not parsed:
+        raise Http404("Unknown comparison")
+    slug_a, slug_b = parsed
+    if slug_a not in TRACKED_LOCATION_SLUGS or slug_b not in TRACKED_LOCATION_SLUGS or slug_a == slug_b:
+        raise Http404("Unknown comparison")
+    canonical = pair_slug(slug_a, slug_b)
+    if canonical != pair:
+        return redirect('compare_neighbourhoods', pair=canonical, permanent=True)
+
+    comparison = neighbourhood_comparison(slug_a, slug_b)
+    a, b = comparison['a'], comparison['b']
+    verdict = comparison['takeaways'][0] if comparison['takeaways'] else f"{a['label']} and {b['label']}, side by side."
+    return render(request, 'compare_neighbourhoods.html', {
+        **comparison,
+        'chooser': False,
+        'options': comparison_options(),
         'data_updated_at': timezone.now(),
         'meta_title': f"{a['label']} vs {b['label']}: Lagos Off-Plan Prices Compared | CW Offplan Real Estate",
         'meta_description': verdict,
