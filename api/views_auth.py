@@ -4,6 +4,7 @@ The website keeps using session cookies. The app signs in here and gets a
 short-lived access token plus a long-lived refresh token (rotated on every
 use), which it sends as `Authorization: Bearer <access>`.
 """
+from allauth.account.forms import ResetPasswordForm
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
@@ -161,6 +162,22 @@ class MeView(APIView):
                 setattr(profile, field, data[field])
             profile.save(update_fields=profile_fields)
         return Response(MeSerializer(user, context={'request': request}).data)
+
+
+class PasswordResetView(APIView):
+    """Forgot password: email a reset link. This is the website's own reset
+    form, so the email and the page it links to are the same ones. The answer
+    is identical whether or not the address has an account."""
+    permission_classes = [AllowAny]
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        form = ResetPasswordForm({'email': (request.data.get('email') or '').strip()})
+        if not form.is_valid():
+            return Response({'errors': {'email': form.errors.get('email', ['Enter a valid email address.'])}},
+                            status=status.HTTP_400_BAD_REQUEST)
+        form.save(request._request)
+        return Response({'detail': 'If that address has an account, a reset link is on its way.'})
 
 
 class PasswordChangeView(APIView):

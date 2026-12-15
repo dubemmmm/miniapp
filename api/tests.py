@@ -1,3 +1,4 @@
+from unittest import mock
 from datetime import timedelta
 from decimal import Decimal
 
@@ -176,6 +177,23 @@ class AuthTests(ApiTestCase):
         self.assertEqual(self.client.get('/api/v1/me/').status_code, 401)
         self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
         self.assertEqual(self.client.get('/api/v1/me/').status_code, 200)
+
+    def test_forgot_password_emails_a_reset_link(self):
+        with mock.patch('crm.email_service.send_transactional_email', return_value=(True, 'id', None)) as send:
+            known = self.client.post('/api/v1/auth/password/reset/', {'email': 'client@example.com'})
+            self.assertEqual(known.status_code, 200, known.content)
+            self.assertEqual(send.call_count, 1)
+            sent = ' '.join(str(arg) for arg in list(send.call_args.args) + list(send.call_args.kwargs.values()))
+            self.assertIn('client@example.com', sent)
+            self.assertIn('/accounts/password/reset/key/', sent)
+
+            # An address with no account gets the same answer.
+            unknown = self.client.post('/api/v1/auth/password/reset/', {'email': 'nobody@example.com'})
+            self.assertEqual((unknown.status_code, unknown.data), (known.status_code, known.data))
+
+        bad = self.client.post('/api/v1/auth/password/reset/', {'email': 'not-an-email'})
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('email', bad.data['errors'])
 
     def test_weak_or_wrong_password_change_is_rejected(self):
         self.login(self.client_user)
